@@ -200,7 +200,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 |---|---|
 | [`crates/motion`](crates/motion) | springs that can be interrupted at any moment |
 | [`crates/shapes`](crates/shapes) | colours, palettes from a wallpaper, rectangles |
-| [`crates/compose`](crates/compose) | glass, shadows, text and springs on the Windows compositor |
+| [`crates/compose`](crates/compose) | glass, text and springs on the Windows compositor |
 | [`crates/core`](crates/core) | everything decided without asking Windows; fully unit-tested |
 | [`crates/platform`](crates/platform) | windows, sound, media, notifications, network, taskbar |
 | [`crates/shell`](crates/shell) | the program |

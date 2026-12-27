@@ -5,9 +5,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
-use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -31,12 +29,9 @@ pub enum What {
     Clips,
     /// The screenshot that was just taken.
     Shot,
-    /// A new version, and what is new in it.
-    Update,
     Switcher,
     Quick(Quick),
     Widget(Island),
-    Weather,
     /// The windows of one app.
     Windows(String),
     /// One of them, taken from there by the pointer.
@@ -61,6 +56,8 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    /// An app in one of the launchers.
+    Launcher(Island, String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -78,17 +75,19 @@ pub enum Page {
     General,
     Look,
     Bar,
+    Launcher,
+    Sound,
+    Mic,
     Home,
     Search,
     Alerts,
     Keys,
     Ai,
-    Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] = [Page::General, Page::Look, Page::Bar, Page::Launcher, Page::Sound, Page::Mic, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,10 +105,7 @@ pub enum Field {
     Agenda,
     Timer,
     WifiPassword,
-    Town,
-    Github,
-    Calendar,
-    /// A file or address with limits.
+    /// A file with limits.
     Limits,
     Name,
     Font,
@@ -126,6 +122,8 @@ pub enum Slide {
     Seek,
     Tint,
     IconSize,
+    /// How far a launcher stays away.
+    Distance(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +208,8 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    /// Another microphone.
+    Input(String),
     Mixer,
     Mute,
     MuteApp(String, bool),
@@ -222,13 +222,9 @@ pub enum Act {
     Url(String),
     Reveal(String),
     Copy(String),
-    Town(Town),
     Set(Change),
     Autostart(bool),
     Claude(Claude),
-    /// Ask for a new version now.
-    LookForUpdate,
-    Update,
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -280,36 +276,6 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
-    Update,
-}
-
-/// What is known about new versions.
-#[derive(Clone, Debug, Default)]
-pub struct Update {
-    /// The newest one, which may be the one that is running.
-    pub release: Option<Release>,
-    pub stage: Stage,
-    /// When GitHub answered last, in local time.
-    pub looked: Option<i64>,
-}
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Stage {
-    #[default]
-    Rest,
-    Looking,
-    Fetching(f32),
-    /// In place; this copy is about to end.
-    Ready,
-    Failed(String),
-}
-impl Update {
-    /// A version newer than this one.
-    pub fn newer(&self) -> Option<&Release> {
-        self.release.as_ref().filter(|r| r.version > Version::own())
-    }
-    pub fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -398,8 +364,6 @@ pub struct State {
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
-    pub weather: Option<Weather>,
-    pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
@@ -407,8 +371,6 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
-    pub github: Vec<(Date, u8, u32)>,
-    pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
@@ -483,8 +445,6 @@ impl State {
             shot: None,
             volume_until: None,
             tray: vec![],
-            weather: None,
-            towns: vec![],
             events: vec![],
             own: vec![],
             todos: vec![],
@@ -492,8 +452,6 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
-            github: vec![],
-            update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
             recent: vec![],
@@ -590,6 +548,10 @@ impl State {
         } else {
             own
         }
+    }
+    /// How many windows an app has, on whatever screen, even if the bar hides it.
+    pub fn open_windows(&self, id: &str) -> usize {
+        self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).count()
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();

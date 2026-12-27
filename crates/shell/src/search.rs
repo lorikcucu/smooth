@@ -70,7 +70,8 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     let start = crate::views::start::pinned(st).iter().any(|p| p == id);
     v.push(if start { (g::UNPIN, tr("Unpin from Start"), Act::StartPin(id.into(), false)) } else { (g::PIN, tr("Pin to Start"), Act::StartPin(id.into(), true)) });
     let bar = st.pins().iter().any(|p| p == id);
-    v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
+    // One in a launcher has its place on the bar already.
+    v.extend((!st.cfg.bar.launched().any(|l| l == id)).then(|| if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) }));
     let gone = match st.app(id).map_or(&Remove::No, |a| &a.remove) {
         Remove::No => vec![],
         // Steam asks by itself, and the list of Windows has a button of its own.
@@ -109,17 +110,18 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(s) = quickadd::timer(q) {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
     }
-    if let Some((name, url)) = search::shortcut(q) {
+    let web = st.cfg.search.web;
+    if let Some((name, url)) = search::shortcut(q).filter(|_| web) {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     for a in &st.apps {
         if let Some(s) = search::score(q, &a.name) {
             // Something already open or pinned is more likely to be meant.
-            let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
+            let known = (st.tasks.iter().any(|t| t.id == a.id) || st.cfg.bar.launched().any(|id| *id == a.id)) as i32 * 25;
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 13] = [
+    let commands: [(&'static str, char, Act); 12] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -132,12 +134,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url("taskmgr.exe".into())),
-        ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {
-        if name == "Weather" && st.weather.is_none() {
-            continue;
-        }
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
         }
@@ -155,11 +153,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             }
         }
     }
-    if let Some(u) = search::as_url(q) {
+    if let Some(u) = search::as_url(q).filter(|_| web) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
-    let e = st.cfg.search.engine;
-    v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    if web {
+        let e = st.cfg.search.engine;
+        v.push(hit(q, &tr("Search with {}").replace("{}", e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    }
     sort(&mut v);
     v
 }
@@ -169,7 +169,7 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !query.trim().is_empty() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
@@ -183,6 +183,7 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
+        st.cfg.search.web = true;
         st
     }
     #[test]
@@ -246,8 +247,17 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
     #[test]
-    fn the_web_is_always_an_option() {
-        assert!(results(&state(), "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
+    fn the_web_is_only_an_option_when_wanted() {
+        let mut st = state();
+        assert!(results(&st, "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
+        st.cfg.search.web = false;
+        for q in ["zzzz", "yt lofi", "rust-lang.org", "https://example.com/x", "notep", "sound", "timer 10"] {
+            assert!(!results(&st, q).iter().any(|h| matches!(&h.act, Act::Url(u) if u.starts_with("http"))), "{q}");
+        }
+        assert_eq!(results(&st, "notep")[0].title, "Notepad");
+        // Files stay when nothing else is found.
+        let file = file_hit(&smooth_platform::files::Hit { name: "zzzz.txt".into(), path: r"C:\zzzz.txt".into(), folder: false });
+        assert_eq!((results(&st, "zzzz").len(), refresh(&st, "zzzz", &[file]).len()), (0, 1));
     }
     #[test]
     fn refresh_drops_uninstalled_apps_and_keeps_files() {

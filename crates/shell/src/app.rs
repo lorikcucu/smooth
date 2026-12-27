@@ -5,7 +5,6 @@ use crate::jobs::{self, Link, Loader, Msg, StatsAsk};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
-use crate::update::Answer;
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
@@ -14,9 +13,8 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
-use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
-use smooth_core::store::{self, KeptTimer};
+use smooth_core::store;
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
@@ -26,7 +24,7 @@ use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, uti
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 use windows::core::Result;
@@ -64,17 +62,9 @@ pub enum Tick {
     Switcher,
     Apps,
     Files,
-    Towns,
     Rescan,
-    Weather,
-    Calendars,
-    Github,
     Limits,
     Agents,
-    /// Is there a new version?
-    Update,
-    /// What an update has left behind can go.
-    Clean,
     Save,
     Restyle,
     Display,
@@ -94,10 +84,11 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How long to watch closely for a game that comes back to fill the screen, and how often, in milliseconds.
+const RETURN: Duration = Duration::from_secs(3);
+const WATCH: u64 = 80;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
-/// How often to look for a new version, in milliseconds.
-const LOOK: u64 = 6 * 60 * 60_000;
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -227,10 +218,10 @@ pub struct App {
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     apps_at: Option<Instant>,
+    /// When a game came to the front that did not fill the screen yet.
+    returning: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
-    /// About updates, from one run to the next.
-    memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -327,8 +318,8 @@ impl App {
             taking: None,
             reveal: false,
             apps_at: None,
+            returning: None,
             apps_again: vec![],
-            memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
         };
@@ -351,10 +342,9 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
-        a.arrived();
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -476,7 +466,7 @@ impl App {
         for k in wanted {
             // Remember that it is on its way, or it would be asked for with every repaint.
             if self.st.icons.borrow_mut().insert(k.clone(), None).is_none() {
-                let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
+                let window = self.st.wins.iter().map(|w| w.hwnd).find(|h| self.st.owner.get(h) == Some(&k));
                 self.to.loader.load(k, window);
             }
         }
@@ -608,7 +598,8 @@ impl App {
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
-                self.after(Tick::Look, 2000);
+                self.returning = self.returning.filter(|t| !self.game && t.elapsed() < RETURN);
+                self.after(Tick::Look, if self.returning.is_some() { WATCH } else { 2000 });
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
@@ -638,12 +629,6 @@ impl App {
                     jobs::files(&self.link, q);
                 }
             }
-            Tick::Towns => {
-                let q = self.st.draft(Field::Town).trim().to_string();
-                if q.chars().count() >= 2 {
-                    jobs::towns(&self.link, &q);
-                }
-            }
             Tick::Rescan => {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
@@ -652,25 +637,6 @@ impl App {
                 };
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
-            }
-            Tick::Weather => {
-                if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t);
-                    self.after(Tick::Weather, 30 * 60_000);
-                }
-            }
-            Tick::Calendars => {
-                let urls = self.st.cfg.feeds.calendars.clone();
-                if !urls.is_empty() {
-                    jobs::calendars(&self.link, urls);
-                    self.after(Tick::Calendars, 30 * 60_000);
-                }
-            }
-            Tick::Github => {
-                if !self.st.cfg.feeds.github.is_empty() {
-                    jobs::github(&self.link, &self.st.cfg.feeds.github);
-                    self.after(Tick::Github, 60 * 60_000);
-                }
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
@@ -688,16 +654,10 @@ impl App {
                 (self.agents_at, self.st.agents) = (None, None);
                 self.dirty |= topic::APPS | topic::PILL;
             }
-            Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
-                    crate::update::look(&self.link);
-                    self.after(Tick::Update, LOOK);
-                }
-            }
-            Tick::Clean if self.st.update.busy() => {}
-            Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
+            // A game may have changed the resolution. New windows would push it aside, so that waits until it is over.
+            Tick::Display if self.game || self.game_in_front() => self.after(Tick::Display, 1000),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
@@ -773,9 +733,6 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
-                    self.later(t, 8000);
-                }
                 let _ = self.to.net.send(net::Cmd::Refresh);
                 self.power();
                 self.refresh_power();
@@ -836,6 +793,14 @@ impl App {
         }
         if ACTIVATED.contains(&code) {
             self.activated();
+            if self.game_in_front() {
+                // Nothing of ours may come up over it now, and what is there has to go at once.
+                taskbar::GAME.store(self.st.cfg.games.step_aside, SeqCst);
+                self.returning = Some(Instant::now());
+                self.later(Tick::Look, 0);
+                self.after(Tick::Windows, 40);
+                return;
+            }
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
                 if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
@@ -844,6 +809,14 @@ impl App {
             }
         }
         self.after(Tick::Windows, 40);
+    }
+    /// Is this window one of a game that is known?
+    fn is_game(&self, h: isize) -> bool {
+        let exe = self.st.wins.iter().find(|w| w.hwnd == h).map(|w| w.exe.to_lowercase()).unwrap_or_default();
+        known_game(&exe, &self.st.cfg.games.exes) || wins::listed_game(&exe)
+    }
+    fn game_in_front(&self) -> bool {
+        self.st.cfg.games.step_aside && (self.is_game(wins::foreground()) || wins::game_running())
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
@@ -869,24 +842,23 @@ impl App {
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
-            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
+            for i in Island::LAUNCHERS.into_iter().chain([Island::Apps]) {
+                let _ = s.with(&self.st, self.motion, Slot::Bar(i), |cx, s| s.page.poke(cx, id, p));
+            }
         }
     }
     /// The icon hops until the app has a new window, or it takes too long.
     pub fn starts(&mut self, id: &str) {
-        let had = self.open_windows(id);
+        let had = self.st.open_windows(id);
         self.starting.retain(|s| s.0 != id);
         // An app that is open already may only come to the front.
         self.starting.push((id.into(), had, if had > 0 { 2 } else { 8 }));
         self.later(Tick::Hop, 0);
     }
-    fn open_windows(&self, id: &str) -> usize {
-        self.st.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.windows.len())
-    }
     fn hop(&mut self) {
         let mut list = std::mem::take(&mut self.starting);
         list.retain_mut(|(id, had, left)| {
-            let on = *left > 0 && self.open_windows(id) <= *had;
+            let on = *left > 0 && self.st.open_windows(id) <= *had;
             if on {
                 *left -= 1;
                 self.poke(id, Poke::Hop(LEAP));
@@ -1091,26 +1063,6 @@ impl App {
                     self.dirty |= topic::SEARCH;
                 }
             }
-            Msg::Weather(w) => match w {
-                Some(w) => {
-                    st.weather = Some(w);
-                    self.dirty |= topic::WEATHER;
-                }
-                // Perhaps there is no network yet.
-                None => self.later(Tick::Weather, 60_000),
-            },
-            Msg::Towns(v) => {
-                st.towns = v;
-                self.dirty |= topic::VIEW;
-            }
-            Msg::Events(v) => {
-                st.events = v;
-                self.dirty |= topic::AGENDA;
-            }
-            Msg::Github(v) => {
-                st.github = v;
-                self.dirty |= topic::GITHUB;
-            }
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
                     // A new account's lower usage is not a reset of the previous plan.
@@ -1121,26 +1073,6 @@ impl App {
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
-            }
-            Msg::Release(a) => self.newest(a),
-            Msg::Fetched(v) => {
-                if st.update.busy() {
-                    st.update.stage = Stage::Fetching(v);
-                    self.dirty |= topic::UPDATE;
-                }
-            }
-            Msg::Updated(Ok(())) => {
-                st.update.stage = Stage::Ready;
-                self.dirty |= topic::UPDATE;
-                self.keep_timer();
-                self.quit();
-            }
-            Msg::Updated(Err(e)) => {
-                if self.panel() != Some(&What::Update) {
-                    self.say(tr("That did not work"), &e);
-                }
-                self.st.update.stage = Stage::Failed(e);
-                self.dirty |= topic::UPDATE;
             }
             Msg::Agents(now) => {
                 if now != st.agents {
@@ -1415,16 +1347,20 @@ impl App {
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
-        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let hidden: Vec<String> = st.cfg.bar.hidden_apps.iter().chain(st.cfg.bar.launched()).cloned().collect();
+        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &hidden);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));
                 jobs::describe(&self.link, id.clone());
             }
         }
-        for t in smooth_core::tasks::opened(&st.tasks, &tasks).filter(|t| t.id.contains(":\\") && st.icons.borrow().contains_key(&t.id)) {
+        let mut opened: Vec<_> = pairs.iter().filter(|(_, id)| id.contains(":\\") && st.open_windows(id) == 0 && st.icons.borrow().contains_key(id)).collect();
+        opened.sort_by(|a, b| a.1.cmp(&b.1));
+        opened.dedup_by(|a, b| a.1 == b.1);
+        for (window, id) in opened {
             // Its picture was looked for while there was no window to ask.
-            self.to.loader.load(t.id.clone(), t.windows.first().copied());
+            self.to.loader.load(id.clone(), Some(*window));
         }
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
@@ -1461,20 +1397,25 @@ impl App {
                 covered.push(s.m.id);
             }
         }
-        let front_is_game = !covered.is_empty() && {
-            let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
-            wins::fullscreen(front).is_some() && known || wins::game_running()
-        };
+        let front_is_game = !covered.is_empty() && (wins::fullscreen(front).is_some() && self.is_game(front) || wins::game_running());
         let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
         let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
+        let entered = game && !self.game;
+        // Not while one is just coming back: it does not fill the screen yet.
+        taskbar::GAME.store(game || self.returning.is_some_and(|t| t.elapsed() < RETURN) && self.game_in_front(), SeqCst);
         if game != self.game {
             self.game = game;
             if game {
                 self.close(false);
                 self.take_keys();
             } else {
-                self.take_over();
+                // The taskbar has been hidden all the time. Only what was left out during the game is made up for.
+                self.take_keys();
+                if self.st.cfg.general.replace_taskbar && !self.run.trial {
+                    taskbar::cover();
+                    self.after(Tick::Cover, 1500);
+                }
+                self.later(Tick::Display, 1500);
             }
             for s in &self.screens {
                 s.vanish(game);
@@ -1497,6 +1438,9 @@ impl App {
             self.close(false);
         }
         self.aside();
+        if entered {
+            self.screens.iter_mut().for_each(|s| s.clear_off());
+        }
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -1628,14 +1572,14 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
+            What::Quick(_) => Island::Status,
+            What::Start if crate::overlay::floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !crate::overlay::floats(&self.st, &what) {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -1723,7 +1667,6 @@ impl App {
                     _ => {}
                 }
             }
-            What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {
@@ -1736,7 +1679,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -2008,89 +1951,6 @@ impl App {
             (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
         }
     }
-    // New versions.
-
-    /// The first moments of this copy. If it is an update, or one that had to be taken back, that is worth a word.
-    fn arrived(&mut self) {
-        let kept = file("timer.json");
-        if kept.exists() {
-            let t: KeptTimer = store::load(&kept);
-            let _ = std::fs::remove_file(kept);
-            if let Some(ms) = t.now(util::now()) {
-                let left = Duration::from_millis(ms as u64);
-                self.st.timer = Some(Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus });
-            }
-        }
-        let was = self.memory.clone();
-        let own = Version::own();
-        let news = self.memory.begin(own);
-        if self.memory != was {
-            crate::install::refresh();
-            let _ = store::save(&crate::update::memory_file(), &self.memory);
-        }
-        // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
-        // By then the old copy has seen that this one is well.
-        self.after(Tick::Clean, 40_000);
-        let own = own.to_string();
-        match news {
-            Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
-            None => {}
-        }
-    }
-    /// A word about a version; a click on it shows more.
-    fn say_update(&mut self, title: &str, body: &str) {
-        self.say(title, body);
-        if let Some(t) = &mut self.st.toast {
-            t.to = To::Update;
-            t.until += Duration::from_secs(6);
-        }
-    }
-    pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
-            self.st.update.stage = Stage::Looking;
-            self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
-        }
-    }
-    fn newest(&mut self, a: Answer) {
-        let u = &mut self.st.update;
-        if u.busy() {
-            return;
-        }
-        let asked = u.stage == Stage::Looking;
-        u.stage = Stage::Rest;
-        match a {
-            Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
-            Answer::Silence => {
-                if asked {
-                    u.stage = Stage::Failed(tr("GitHub does not answer").into());
-                }
-                self.later(Tick::Update, 30 * 60_000);
-            }
-        }
-        self.dirty |= topic::UPDATE;
-        // Told once for each version, and not while somebody wants quiet. A later look tells it then.
-        let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
-        let looking = asked || matches!(self.panel(), Some(What::Update));
-        if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
-            let _ = store::save(&crate::update::memory_file(), &self.memory);
-            if looking {
-                return;
-            }
-            self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
-        }
-    }
-    /// A timer goes on in the next copy.
-    fn keep_timer(&self) {
-        if let Some(t) = &self.st.timer {
-            let t = KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: util::now(), paused: t.paused.is_some(), focus: t.focus };
-            let _ = store::save(&file("timer.json"), &t);
-        }
-    }
-
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
         unsafe {
@@ -2143,15 +2003,6 @@ impl App {
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
-        if was.weather.town != now.weather.town {
-            self.st.weather = None;
-            self.st.towns.clear();
-            self.later(Tick::Weather, 0);
-        }
-        if was.feeds.calendars != now.feeds.calendars {
-            self.st.events.clear();
-            self.later(Tick::Calendars, 0);
-        }
         if now.reads_notifications() != self.to.notes.is_some() {
             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
             self.st.notes.clear();
@@ -2163,14 +2014,7 @@ impl App {
         if was.ai != now.ai {
             self.after(Tick::Limits, 0);
         }
-        if now.general.updates && !was.general.updates {
-            self.look_for_update();
-        }
-        if was.feeds.github != now.feeds.github {
-            self.st.github.clear();
-            self.later(Tick::Github, 0);
-        }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
+        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.launched().ne(now.bar.launched()) {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
@@ -2237,6 +2081,11 @@ impl App {
     }
 }
 
+/// Games by where they are or by what somebody has written down. `exe` is a full path in small letters.
+fn known_game(exe: &str, more: &[String]) -> bool {
+    exe.contains("\\steamapps\\common\\") || exe.contains("\\riot games\\") && exe.contains("\\game\\") || more.iter().any(|e| !e.is_empty() && exe.ends_with(&e.to_lowercase()))
+}
+
 /// Whether Smooth should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -2282,6 +2131,15 @@ mod tests {
         // Disabling the setting exits game mode immediately even while native Start is open.
         assert!(!step_aside_game(false, true, true, true, false));
         assert!(!step_aside_game(false, true, true, false, true));
+    }
+    #[test]
+    fn games_are_known_by_their_place() {
+        let mine = [r"Tetris.exe".to_string(), String::new()];
+        assert!(known_game(r"c:\riot games\league of legends\game\league of legends.exe", &[]));
+        assert!(known_game(r"d:\steam\steamapps\common\portal\portal.exe", &[]) && known_game(r"c:\old\tetris.exe", &mine));
+        // The client is an ordinary window, in which people chat and shop.
+        assert!(!known_game(r"c:\riot games\league of legends\leagueclientux.exe", &mine));
+        assert!(!known_game("", &mine) && !known_game(r"c:\windows\explorer.exe", &mine));
     }
     #[test]
     fn stale_levels_after_pause_are_ignored() {

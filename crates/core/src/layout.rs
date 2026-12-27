@@ -1,4 +1,4 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: side by side, the whole row in the middle of the screen, or on both sides of it.
 
 use crate::{rect, Rect};
 
@@ -49,6 +49,53 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
         }
         out.push(Placed { x, ..*p });
         x += p.w + gap;
+    }
+    out
+}
+
+/// What comes before `mid` stands at the left edge, what comes after it at the right one, and `mid` in the middle, or as
+/// close to it as the others let it.
+pub fn sides<K: Copy + PartialEq>(items: &[Item<K>], mid: K, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let Some(at) = items.iter().position(|i| i.kind == mid) else { return row(items, width, gap) };
+    let mut out = Vec::with_capacity(items.len());
+    let mut x = margin;
+    for i in &items[..at] {
+        out.push(Placed { kind: i.kind, x, w: i.w });
+        x += i.w + gap;
+    }
+    let right = (width - margin - items[at + 1..].iter().map(|i| i.w + gap).sum::<f32>()).floor();
+    let w = items[at].w;
+    out.push(Placed { kind: mid, x: ((width - w) / 2.0).round().min(right - w).max(x), w });
+    x = right + gap;
+    for i in &items[at + 1..] {
+        out.push(Placed { kind: i.kind, x, w: i.w });
+        x += i.w + gap;
+    }
+    out
+}
+
+/// Like `grow`, for islands that do not stand side by side: only those that are in the way move.
+pub fn part<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
+    let (old, last) = (row[at], (width - margin - w).max(margin));
+    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
+    let mut out = vec![new];
+    let mut edge = new.x;
+    for p in row[..at].iter().rev() {
+        edge = p.x.min(edge - gap - p.w);
+        if edge < margin {
+            break;
+        }
+        out.insert(0, Placed { x: edge, ..*p });
+    }
+    let mut edge = new.x + new.w;
+    for p in &row[at + 1..] {
+        let x = p.x.max(edge + gap);
+        if x + p.w > width - margin {
+            break;
+        }
+        out.push(Placed { x, ..*p });
+        edge = x + p.w;
     }
     out
 }
@@ -155,6 +202,28 @@ mod tests {
         assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
+    }
+    #[test]
+    fn both_sides_reach_the_edges() {
+        let items = [it('a', 300.0), it('p', 200.0), it('w', 100.0), it('s', 200.0)];
+        let p = sides(&items, 'p', 1200.0, 8.0, 8.0);
+        assert_eq!(p.iter().map(|p| p.x).collect::<Vec<_>>(), [8.0, 500.0, 884.0, 992.0]);
+        assert_eq!(p[3].x + p[3].w, 1192.0);
+        // Many apps push the one in the middle aside, but never into the others.
+        let p = sides(&[it('a', 600.0), it('p', 200.0), it('s', 200.0)], 'p', 1040.0, 8.0, 8.0);
+        assert_eq!((p[1].x, p[2].x), (616.0, 832.0));
+        let p = sides(&[it('p', 200.0), it('w', 500.0), it('s', 200.0)], 'p', 1000.0, 8.0, 8.0);
+        assert_eq!((p[0].x, p[1].x), (76.0, 284.0));
+    }
+    #[test]
+    fn only_those_in_the_way_step_aside() {
+        let r = sides(&[it('a', 300.0), it('p', 200.0), it('w', 100.0), it('s', 200.0)], 'p', 1200.0, 8.0, 8.0);
+        let p = part(&r, 's', 400.0, 1.0, 1200.0, 8.0, 8.0);
+        assert_eq!((p[3].x, p[2].x), (792.0, 684.0));
+        assert_eq!((p[0], p[1].x), (r[0], 476.0));
+        let p = part(&r, 'p', 240.0, 0.5, 1200.0, 8.0, 8.0);
+        assert_eq!((p[0], p[2], p[3]), (r[0], r[2], r[3]), "there is room, so nobody moves");
+        assert!(part(&r, 'p', 1100.0, 0.5, 1200.0, 8.0, 8.0).len() < 4);
     }
     #[test]
     fn overflow_keeps_room_for_more() {

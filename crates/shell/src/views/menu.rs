@@ -3,6 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -29,41 +30,68 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
+/// Into which launchers an app can go: those on the bar, or a first one.
+fn launchers(st: &State, id: &str) -> Vec<Option<Item>> {
+    let mut on: Vec<usize> = Island::LAUNCHERS.iter().filter(|i| st.cfg.bar.order.contains(i)).filter_map(|i| i.launcher()).collect();
+    if on.is_empty() {
+        on.push(0);
+    }
+    let many = on.len() > 1;
+    let line = |n: usize| {
+        let id = id.to_string();
+        let label = if many { format!("{} {}", tr("Add to launcher"), n + 1) } else { tr("Add to launcher").into() };
+        Some(Item { glyph: g::ADD, label, act: Act::Set(std::rc::Rc::new(move |c| c.bar.launch_from(n, &id))), bad: false })
+    };
+    on.into_iter().filter(|n| !st.cfg.bar.order.contains(&Island::LAUNCHERS[*n]) || !st.cfg.bar.launcher(*n).apps.iter().any(|a| a == id)).map(line).collect()
+}
+fn item(glyph: char, label: &str, act: Act) -> Option<Item> {
+    Some(Item { glyph, label: label.into(), act, bad: false })
+}
+/// How to open an app, or another window of it.
+fn opening(st: &State, monitor: isize, id: &str) -> Vec<Option<Item>> {
+    let (windows, game) = (st.windows_on(id, monitor).len(), id.starts_with("steam:"));
+    let mut v = vec![];
+    if windows == 0 {
+        v.push(item(g::WINDOW, tr("Open"), Act::Launch(id.into())));
+    } else if !game {
+        v.push(item(g::ADD, tr("New window"), Act::NewWindow(id.into())));
+    }
+    if !game {
+        v.push(item(g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
+    }
+    v.extend(search::place(st, id).map(|(glyph, label, act)| item(glyph, label, act)));
+    if windows > 1 {
+        // The way to them without a mouse to hover with.
+        v.push(item(g::APPS, tr("All windows"), Act::Windows(id.into())));
+    }
+    v
+}
+/// How to close an app that is open.
+fn closing(st: &State, monitor: isize, id: &str) -> Vec<Option<Item>> {
+    let windows = st.windows_on(id, monitor).len();
+    if windows == 0 {
+        return vec![];
+    }
+    let mut v = vec![None, item(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.into()))];
+    // Explorer is also the desktop.
+    if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
+        v.push(Some(Item { glyph: g::STOP, label: tr("End task").into(), act: Act::EndTask(id.into()), bad: true }));
+    }
+    v
+}
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
-            let windows = st.windows_on(id, monitor).len();
-            let open = windows > 0;
-            let game = id.starts_with("steam:");
-            let mut v = vec![];
-            if open && !game {
-                v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
-            } else if !open {
-                v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
-            }
-            if !game {
-                v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
-            }
-            v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
-            if windows > 1 {
-                // The way to them without a mouse to hover with.
-                v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
-            }
+            let mut v = opening(st, monitor, id);
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.extend(launchers(st, id));
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
-            if open {
-                v.push(None);
-                v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
-                // Explorer is also the desktop.
-                if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
-                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
-                }
-            }
+            v.extend(closing(st, monitor, id));
             v
         }
         Menu::StartApp(id) => {
@@ -72,10 +100,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            v.extend(launchers(st, id));
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
             }
+            v
+        }
+        Menu::Launcher(from, id) => {
+            let mut v = opening(st, monitor, id);
+            v.push(None);
+            v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
+            v.push(i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Launcher))));
+            v.push(i(g::UNPIN, tr("Remove from launcher"), remove(*from, id)));
+            v.extend(closing(st, monitor, id));
             v
         }
         Menu::Uninstall(id) => {
@@ -87,11 +125,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
         Menu::Bar => {
-            let mut v = vec![];
-            if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
-            }
-            v.extend([
+            vec![
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 None,
@@ -99,8 +133,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
-            ]);
-            v
+            ]
         }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
@@ -157,6 +190,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+/// Take an app out of a launcher.
+pub fn remove(from: Island, id: &str) -> Act {
+    let (n, id) = (from.launcher().unwrap_or(0), id.to_string());
+    Act::Set(std::rc::Rc::new(move |c| c.bar.launcher_mut(n).apps.retain(|a| *a != id)))
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {

@@ -1,6 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
 use crate::color::Color;
-use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -54,8 +53,15 @@ choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
-choice!(Units { Celsius, Fahrenheit });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(
+    /// The picture of a sound output.
+    SoundIcon { Speakers, Soundbar, Headphones, Earbuds, Screen }
+);
+choice!(
+    /// The picture of a microphone.
+    MicIcon { Microphone, Headset, Webcam, Laptop }
+);
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -100,11 +106,15 @@ pub enum Island {
     Disk,
     Network,
     Ai,
-    Github,
     ScreenTime,
     Wallpaper,
     Tray,
     ShowDesktop,
+    Launcher,
+    Launcher2,
+    Launcher3,
+    Output,
+    Input,
 }
 
 impl Island {
@@ -117,12 +127,22 @@ impl Island {
         Island::Disk,
         Island::Network,
         Island::Ai,
-        Island::Github,
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Launcher,
+        Island::Launcher2,
+        Island::Launcher3,
+        Island::Output,
+        Island::Input,
     ];
+    /// Tiles with apps of the user's choice, which they only open.
+    pub const LAUNCHERS: [Island; 3] = [Island::Launcher, Island::Launcher2, Island::Launcher3];
+    /// Which of them it is, if it is one.
+    pub fn launcher(self) -> Option<usize> {
+        Self::LAUNCHERS.iter().position(|i| *i == self)
+    }
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -136,12 +156,61 @@ pub struct Config {
     pub look: Look,
     pub bar: Bar,
     pub home: Home,
-    pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub sound: SoundCfg,
+}
+
+/// A sound output or a microphone that a button on the bar can switch to, and its picture.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Device<I> {
+    pub id: String,
+    /// What Windows called it, for while it is not there.
+    pub name: String,
+    pub icon: I,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundCfg {
+    /// In the order the button goes through them.
+    pub outputs: Vec<Device<SoundIcon>>,
+    /// The same for microphones.
+    pub inputs: Vec<Device<MicIcon>>,
+}
+/// Give a device a picture, which also puts it on the button; `None` takes it off.
+pub fn choose<I>(list: &mut Vec<Device<I>>, id: &str, name: &str, icon: Option<I>) {
+    match (list.iter().position(|o| o.id == id), icon) {
+        (Some(at), Some(i)) => list[at].icon = i,
+        (Some(at), None) => drop(list.remove(at)),
+        (None, Some(icon)) => list.push(Device { id: id.into(), name: name.into(), icon }),
+        (None, None) => {}
+    }
+}
+/// The one after the device in use, among those that are there.
+pub fn next<'a, I>(list: &'a [Device<I>], now: &str, there: impl Fn(&str) -> bool) -> Option<&'a Device<I>> {
+    let at = list.iter().position(|o| o.id == now).map_or(0, |i| i + 1);
+    (0..list.len()).map(|i| &list[(at + i) % list.len()]).find(|o| o.id != now && there(&o.id))
+}
+
+/// The apps of one launcher.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Launcher {
+    pub apps: Vec<String>,
+    /// Free space between it and its neighbour on the side of the screen's edge, on top of the usual gap.
+    pub distance: f32,
+}
+impl Launcher {
+    pub const FARTHEST: f32 = 600.0;
+}
+impl Default for Launcher {
+    fn default() -> Self {
+        Self { apps: vec![], distance: 24.0 }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -160,8 +229,6 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -184,6 +251,9 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Like the taskbar of older versions of Windows: what comes before the pill in the order stands on the left, what comes
+    /// after it on the right. Otherwise everything is one row in the middle.
+    pub sides: bool,
     pub order: Vec<Island>,
     pub all_screens: bool,
     /// Only with a bar on every screen.
@@ -206,6 +276,7 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    pub launchers: Vec<Launcher>,
 }
 
 impl Bar {
@@ -223,6 +294,67 @@ impl Bar {
 }
 
 impl Bar {
+    /// Stand on both sides, or in the middle, in the order that suits it. The widgets keep theirs.
+    pub fn set_sides(&mut self, on: bool) {
+        use Island::*;
+        let mut there = |i: Island| self.order.iter().position(|o| *o == i).map(|at| self.order.remove(at));
+        let [apps, pill, tray, status, desktop] = [Apps, Pill, Tray, Status, ShowDesktop].map(&mut there);
+        let [output, input] = [Output, Input].map(&mut there);
+        let (launchers, widgets): (Vec<_>, Vec<_>) = std::mem::take(&mut self.order).into_iter().partition(|i| i.launcher().is_some());
+        let mut all: Vec<Option<Island>> = vec![];
+        let (launchers, widgets) = (launchers.into_iter().map(Some), widgets.into_iter().map(Some));
+        if on {
+            all.push(apps);
+            all.extend(launchers);
+            all.push(pill);
+            all.extend(widgets);
+            all.extend([output, input, tray, status, desktop]);
+        } else {
+            all.extend(widgets);
+            all.extend([output, input, tray, status, pill, apps]);
+            all.extend(launchers);
+            all.push(desktop);
+        }
+        self.order = all.into_iter().flatten().collect();
+        self.sides = on;
+    }
+    /// A new island: next to the pill on the right side, where the clock keeps its corner, or at the end of the row.
+    /// Launchers go behind the apps, and the buttons for sound and microphone in front of the clock.
+    pub fn add(&mut self, i: Island) {
+        if self.order.contains(&i) {
+            return;
+        }
+        let of = |i: Island| self.order.iter().position(|o| *o == i);
+        let at = match i {
+            Island::Output | Island::Input => of(Island::Tray).or(of(Island::Status)),
+            _ if i.launcher().is_some() => self.order.iter().rposition(|o| *o == Island::Apps || o.launcher().is_some_and(|n| Some(n) < i.launcher())).map(|p| p + 1),
+            Island::ShowDesktop => None,
+            _ => of(Island::Pill).filter(|_| self.sides).map(|p| p + 1),
+        };
+        self.order.insert(at.unwrap_or(self.order.len()), i);
+    }
+    pub fn launcher(&self, n: usize) -> &Launcher {
+        static NONE: Launcher = Launcher { apps: vec![], distance: 24.0 };
+        self.launchers.get(n).unwrap_or(&NONE)
+    }
+    pub fn launcher_mut(&mut self, n: usize) -> &mut Launcher {
+        if self.launchers.len() <= n {
+            self.launchers.resize_with(n + 1, Launcher::default);
+        }
+        &mut self.launchers[n]
+    }
+    /// The apps in the launchers that are on the bar. The other apps leave them out.
+    pub fn launched(&self) -> impl Iterator<Item = &String> {
+        Island::LAUNCHERS.iter().enumerate().filter(|(_, i)| self.order.contains(i)).flat_map(|(n, _)| &self.launcher(n).apps)
+    }
+    /// Put an app into a launcher, which comes to the bar if it is not there yet.
+    pub fn launch_from(&mut self, n: usize, id: &str) {
+        let l = self.launcher_mut(n);
+        if !l.apps.iter().any(|a| a == id) {
+            l.apps.push(id.into());
+        }
+        self.add(Island::LAUNCHERS[n]);
+    }
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
@@ -241,14 +373,9 @@ pub struct Home {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct WeatherCfg {
-    pub town: Option<Town>,
-    pub units: Units,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct SearchCfg {
+    /// Offer to look on the web. Off, the search never leaves this PC.
+    pub web: bool,
     pub engine: Engine,
     pub files: bool,
     pub recent: bool,
@@ -279,8 +406,6 @@ pub struct Games {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
-    pub github: String,
-    pub calendars: Vec<String>,
     pub clipboard: bool,
 }
 
@@ -292,7 +417,7 @@ pub struct Ai {
     /// Read what the Claude app and Claude Code tell.
     pub claude: bool,
     pub codex: bool,
-    /// Files and https addresses with numbers of one's own.
+    /// Files with numbers of one's own.
     pub sources: Vec<String>,
     pub number: Number,
     pub count: Count,
@@ -316,7 +441,6 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
         }
     }
 }
@@ -340,7 +464,8 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            sides: true,
+            order: vec![Apps, Pill, Disk, Memory, Cpu, Ai, Status],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -356,6 +481,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            launchers: vec![],
         }
     }
 }
@@ -364,14 +490,9 @@ impl Default for Home {
         Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
     }
 }
-impl Default for WeatherCfg {
-    fn default() -> Self {
-        Self { town: None, units: Units::Celsius }
-    }
-}
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { web: false, engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -386,7 +507,7 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { clipboard: true }
     }
 }
 
@@ -429,14 +550,18 @@ impl Config {
             look: section(&t, "look"),
             bar: section(&t, "bar"),
             home: section(&t, "home"),
-            weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            sound: section(&t, "sound"),
         };
         c.repair();
+        // Settings from before there was a choice: arrange them for the new place.
+        if c.bar.sides && t.get("bar").and_then(|b| b.get("sides")).is_none() {
+            c.bar.set_sides(true);
+        }
         c
     }
     /// Does anything need the notifications of other programs? If not, nobody reads them.
@@ -454,6 +579,9 @@ impl Config {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
+        }
+        for l in &mut self.bar.launchers {
+            l.distance = if l.distance.is_finite() { l.distance.clamp(0.0, Launcher::FARTHEST) } else { 0.0 };
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
@@ -494,7 +622,6 @@ mod tests {
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
-        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
@@ -505,7 +632,7 @@ mod tests {
 
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
-        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        let mut c = Config::parse("[bar]\nsides = false\norder = [\"status\", \"pill\", \"apps\"]");
         assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
@@ -519,6 +646,59 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn apps_stand_left_and_the_clock_right() {
+        use Island::*;
+        let mut c = Config::parse("[bar]\norder = [\"disk\", \"tray\", \"status\", \"pill\", \"apps\", \"network\", \"show-desktop\", \"ai\"]");
+        assert_eq!(c.bar.order, [Apps, Pill, Disk, Network, Ai, Tray, Status, ShowDesktop]);
+        // An order somebody has chosen stays.
+        c.bar.order.swap(2, 6);
+        let again = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(again.bar.order, c.bar.order);
+        c.bar.set_sides(true);
+        c.bar.add(Cpu);
+        assert_eq!(c.bar.order[..3], [Apps, Pill, Cpu]);
+        let n = c.bar.order.len();
+        c.bar.set_sides(false);
+        assert_eq!((c.bar.order.len(), &c.bar.order[n - 5..]), (n, &[Tray, Status, Pill, Apps, ShowDesktop][..]));
+        assert!(!Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.sides);
+        let mut d = Config::default();
+        d.bar.set_sides(true);
+        assert_eq!(d, Config::default());
+    }
+    #[test]
+    fn launchers_and_outputs_are_kept() {
+        use Island::*;
+        let mut c = Config::default();
+        c.bar.launch_from(1, "mail");
+        c.bar.launch_from(0, "notes");
+        c.bar.launch_from(0, "notes");
+        c.bar.launcher_mut(0).distance = 80.0;
+        c.bar.add(Output);
+        c.bar.add(Input);
+        assert_eq!(c.bar.order, [Apps, Launcher, Launcher2, Pill, Disk, Memory, Cpu, Ai, Output, Input, Status]);
+        assert_eq!((c.bar.launcher(0).apps.len(), c.bar.launcher(2).apps.len()), (1, 0));
+        assert_eq!(c.bar.launched().collect::<Vec<_>>(), ["notes", "mail"]);
+        // A launcher that is not on the bar gives its apps back.
+        c.bar.order.retain(|i| *i != Launcher2);
+        assert_eq!(c.bar.launched().collect::<Vec<_>>(), ["notes"]);
+        c.bar.add(Launcher2);
+        choose(&mut c.sound.outputs, "a", "Soundbar", Some(SoundIcon::Soundbar));
+        choose(&mut c.sound.outputs, "b", "Headphones", Some(SoundIcon::Speakers));
+        choose(&mut c.sound.outputs, "b", "Headphones", Some(SoundIcon::Headphones));
+        choose(&mut c.sound.outputs, "c", "TV", Some(SoundIcon::Screen));
+        choose(&mut c.sound.inputs, "m", "Desk", Some(MicIcon::Microphone));
+        choose(&mut c.sound.inputs, "h", "Head", Some(MicIcon::Headset));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let next = |now: &str, gone: &str| super::next(&c.sound.outputs, now, |id| id != gone).map(|o| o.id.clone());
+        assert_eq!([next("a", ""), next("c", ""), next("a", "b"), next("elsewhere", "")], [Some("b"), Some("a"), Some("c"), Some("a")].map(|o| o.map(String::from)));
+        choose(&mut c.sound.outputs, "b", "", None);
+        choose(&mut c.sound.outputs, "c", "", None);
+        assert_eq!((c.sound.outputs.len(), super::next(&c.sound.outputs, "a", |_| true)), (1, None));
+        c.bar.set_sides(false);
+        assert_eq!(c.bar.order[c.bar.order.len() - 4..], [Pill, Apps, Launcher, Launcher2]);
+        assert_eq!(Config::parse("[[bar.launchers]]\ndistance = 9000.0\n").bar.launcher(0).distance, 600.0);
     }
     #[test]
     fn languages_round_trip() {

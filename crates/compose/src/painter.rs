@@ -314,6 +314,19 @@ impl<'a> Painter<'a> {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
         self.arc(x, y, radius, width, 0.0, value.clamp(0.0, 1.0), col);
     }
+    /// A line with round ends through curves, each given by its two handles and its end.
+    pub fn curve(&self, from: (f32, f32), curves: &[[(f32, f32); 3]], width: f32, col: Color) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(from.0, from.1), D2D1_FIGURE_BEGIN_HOLLOW);
+            for [a, b, c] in curves {
+                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(c.0, c.1) });
+            }
+            s.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
     /// A smooth line through `values` (0..=1, left to right), optionally with a soft fill below.
     pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
         if values.len() < 2 {
@@ -462,13 +475,6 @@ impl<'a> Painter<'a> {
         if let Some(s) = self.clips.pop() {
             self.seen = s;
             unsafe { self.dc.PopAxisAlignedClip() }
-        }
-    }
-    /// Black pixels of a rounded, blurred box: the shadow texture.
-    pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
-        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
-        if let Some(img) = self.upload(&b) {
-            unsafe { self.dc.DrawBitmap(&img, Some(&r(rect(0.0, 0.0, w as f32 / self.scale, h as f32 / self.scale))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
         }
     }
 }
