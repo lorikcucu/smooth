@@ -602,7 +602,7 @@ impl Overlay {
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
-            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.w, s.rect.h) * k) as i32));
         }
         if v != self.region {
             let bounds = smooth_core::layout::input_bounds(&v, self.m.w, self.m.h);
@@ -617,10 +617,13 @@ impl Overlay {
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. The button for the
-    /// desktop has all of its corner.
+    /// desktop is too narrow for half of it, so it has all of its corner.
     fn to_the_edge(&self, st: &State, i: Island, r: Rect) -> Rect {
         let corner = i == Island::ShowDesktop && r.right() > self.ctx.w - layout::MARGIN - 1.0;
-        let r = if corner { rect(r.x, r.y, self.ctx.w - r.x, r.h) } else { r };
+        if corner {
+            let (top, bottom) = if st.cfg.bar.edge == Edge::Bottom { (r.y, self.ctx.h) } else { (0.0, r.bottom()) };
+            return rect(r.x, top, self.ctx.w - r.x, bottom - top);
+        }
         let r = if i == Island::Apps && r.x <= layout::MARGIN { rect(0.0, r.y, r.right(), r.h) } else { r };
         match st.cfg.bar.edge {
             Edge::Bottom => rect(r.x, r.cy(), r.w, self.ctx.h - r.cy()),

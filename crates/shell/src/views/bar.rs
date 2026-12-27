@@ -16,6 +16,8 @@ pub const H: f32 = 40.0;
 /// As high as the others, until it has something to say.
 pub const PILL_H: f32 = H;
 pub const SLOT: f32 = 42.0;
+/// The button for the desktop: a sliver at the edge, like the one Windows has.
+pub const SLIVER: f32 = 10.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -73,7 +75,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, a.w.min(a.h) / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -319,7 +321,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Launcher | Island::Launcher2 | Island::Launcher3 => return launcher(f, st, ctx, i),
         Island::Output => return Choice { name: tr("Sound output"), page: Page::Sound, list: &st.cfg.sound.outputs, now: &st.sound.device, there: &st.sound.devices, act: Act::Output }.flow(f),
         Island::Input => return Choice { name: tr("Microphone"), page: Page::Mic, list: &st.cfg.sound.inputs, now: &st.sound.mic, there: &st.sound.mics, act: Act::Input }.flow(f),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
+        // Nothing on it: the glass is all there is to see.
+        Island::ShowDesktop => return f.gap(SLIVER),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
