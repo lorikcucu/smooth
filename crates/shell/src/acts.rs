@@ -126,7 +126,7 @@ impl App {
             }
             Act::Window(h) => {
                 self.close(false);
-                wins::activate(h);
+                self.switch_to(h);
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::CloseWindow(h) => {

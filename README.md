@@ -28,7 +28,8 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 - **Sound and microphone buttons** on the bar switch between the devices you picked, each with an icon of your choice.
 - **Middle click on the pill** pauses the music, and another one resumes it.
 - **Show desktop** is a thin sliver in the corner, like the one Windows has.
-- **Games in exclusive full screen.** The bar goes at once while a game has the screen, so Alt+Tab back into it works.
+- **Games in exclusive full screen.** The bar goes at once while a game has the screen, so Alt+Tab back into it works,
+  however quickly you go back and forth.
 - **No network code.** The updater, weather, online calendars, GitHub activity and AI plan limits from an address are removed.
   Web results in Start are off unless you switch them on.
 

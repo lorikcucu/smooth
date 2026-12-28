@@ -1096,7 +1096,8 @@ impl App {
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
                     self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                    let all: Vec<_> = self.st.wins.iter().map(|w| (w.hwnd, w.minimized)).collect();
+                    self.switch_all = smooth_core::tasks::by_use(&all, &self.recent);
                     self.st.switch = self.switch_all.clone();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
@@ -1111,7 +1112,7 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    wins::activate(h);
+                    self.switch_to(h);
                 }
             }
         }
@@ -1151,6 +1152,11 @@ impl App {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
             self.open(What::Switcher, Some(self.here()), None);
         }
+    }
+    /// Go to a window. While it takes over from a game nobody may be in front for a moment, so this is remembered at once.
+    pub fn switch_to(&mut self, h: isize) {
+        wins::activate(h);
+        smooth_core::tasks::used(&mut self.recent, h);
     }
     fn end_switch(&mut self, back: bool) {
         if self.panel() == Some(&What::Switcher) {

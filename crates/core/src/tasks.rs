@@ -114,6 +114,31 @@ pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a
     by_exe.all(|id| id == first).then_some(first)
 }
 
+/// Remember that this window has the keyboard now. The latest comes first.
+pub fn used(recent: &mut Vec<isize>, window: isize) {
+    recent.retain(|w| *w != window);
+    recent.insert(0, window);
+    recent.truncate(32);
+}
+
+/// The windows for Alt+Tab: the one in use, the one before it, and the others from front to back, as they come in.
+/// `windows` says which are minimised. What lies in front is not always in use: a full-screen game stays above
+/// everything for a moment after it has lost the keyboard, and some windows are always on top.
+pub fn by_use(windows: &[(isize, bool)], recent: &[isize]) -> Vec<isize> {
+    let mut out: Vec<isize> = windows.iter().map(|w| w.0).collect();
+    let find = |h: &isize| windows.iter().find(|w| w.0 == *h);
+    let mut recent = recent.iter();
+    // On the desktop no window is in use.
+    let Some(now) = recent.next().and_then(find) else { return out };
+    // One that was put away since stays where Windows has it.
+    let last = recent.find_map(find).filter(|w| !w.1);
+    for (h, _) in last.into_iter().chain([now]) {
+        out.retain(|w| w != h);
+        out.insert(0, *h);
+    }
+    out
+}
+
 /// Something pinned to the Windows taskbar.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shortcut {
@@ -189,6 +214,30 @@ mod tests {
         // Already in front: that one stays, instead of the next one coming or it being put away.
         assert_eq!(to_show(&[1], 1), Some(1));
         assert_eq!(to_show(&[1, 2], 2), Some(2));
+    }
+    #[test]
+    fn alt_tab_goes_by_use_and_not_by_what_lies_on_top() {
+        let (game, app, other) = (1, 2, 3);
+        let mut recent = vec![];
+        [other, app, game, app].into_iter().for_each(|h| used(&mut recent, h));
+        assert_eq!(recent, [app, game, other]);
+        // The game has lost the keyboard and still lies above the app.
+        let above = [(game, false), (app, false), (other, false)];
+        assert_eq!(by_use(&above, &recent), [app, game, other]);
+        used(&mut recent, game);
+        assert_eq!(by_use(&above, &recent), [game, app, other]);
+        // Between two other windows, one that is always on top is not in the way.
+        [other, app].into_iter().for_each(|h| used(&mut recent, h));
+        assert_eq!(by_use(&above, &recent), [app, other, game]);
+    }
+    #[test]
+    fn alt_tab_keeps_the_order_of_windows_otherwise() {
+        let all = [(1, false), (2, false), (3, true)];
+        assert_eq!(by_use(&all, &[]), [1, 2, 3], "nothing known yet");
+        assert_eq!(by_use(&all, &[9, 2, 1]), [1, 2, 3], "on the desktop");
+        assert_eq!(by_use(&all, &[1, 3, 2]), [1, 2, 3], "put away");
+        assert_eq!(by_use(&all, &[3, 1]), [3, 1, 2], "just coming back");
+        assert_eq!(by_use(&all, &[2, 9, 1]), [2, 1, 3], "what is no window of the list is passed over");
     }
     #[test]
     fn pins_first_then_open_ones() {

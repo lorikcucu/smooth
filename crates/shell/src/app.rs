@@ -205,6 +205,8 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    /// The windows that had the keyboard, the latest first.
+    pub recent: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -310,6 +312,7 @@ impl App {
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
+            recent: vec![],
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -873,10 +876,14 @@ impl App {
     }
     /// Another window came to the front.
     fn activated(&mut self) {
-        let h = wins::root_owner(wins::foreground());
+        let front = wins::foreground();
+        let h = wins::root_owner(front);
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
         }
+        // A window that belongs to another one can still be in the list itself.
+        let listed = self.st.wins.iter().any(|w| w.hwnd == front);
+        smooth_core::tasks::used(&mut self.recent, if listed { front } else { h });
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
