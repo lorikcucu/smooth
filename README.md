@@ -26,6 +26,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 - **Launchers.** Up to three tiles with apps you choose, each with its own distance. They show which of their apps are open, and those
   apps leave the main tile.
 - **Sound and microphone buttons** on the bar switch between the devices you picked, each with an icon of your choice.
+- **Middle click on the pill** pauses the music, and another one resumes it.
 - **Show desktop** is a thin sliver in the corner, like the one Windows has.
 - **Games in exclusive full screen.** The bar goes at once while a game has the screen, so Alt+Tab back into it works.
 - **No network code.** The updater, weather, online calendars, GitHub activity and AI plan limits from an address are removed.
@@ -103,6 +104,7 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
+| middle click on the pill | pause the music, and again to go on |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
