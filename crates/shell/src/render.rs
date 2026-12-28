@@ -85,6 +85,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        // After a click on the buttons for sound and microphone.
+        "bar-switched" => {
+            (st.sound.device, st.sound.mic) = ("b".into(), "h".into());
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -450,7 +455,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::Wallpaper, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk, Island::ShowDesktop];
-    for id in ["Microsoft.Windows.Explorer", r"C:\Windows\System32\mspaint.exe", r"C:\Windows\System32\notepad.exe"] {
+    for id in ["Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Microsoft.Paint_8wekyb3d8bbwe!App", "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"] {
         cfg.bar.launch_from(0, id);
     }
     cfg.bar.launcher_mut(0).distance = 60.0;
@@ -494,7 +499,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         app("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad", ""),
         app("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator", ""),
         app("Microsoft.Paint_8wekyb3d8bbwe!App", "Paint", ""),
-        app("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", "Terminal", ""),
+        app("Microsoft.WindowsAlarms_8wekyb3d8bbwe!App", "Clock", ""),
         app("MSEdge", "Microsoft Edge", ""),
         app("Notes", "Notes", ""),
         app("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", "Settings", ""),
@@ -514,8 +519,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             let title = match w {
                 1 => "Pictures",
                 21 => "Calculator",
-                41 => "cargo build",
-                42 => "~/projects",
+                41 => "Timer",
+                42 => "World clock",
                 61 => "Packing list",
                 62 => "Recipes",
                 _ => "Ideas for the garden",
@@ -523,6 +528,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.wins.push(os::wins::Win { hwnd: *w, title: title.into(), aumid: t.id.clone(), exe: String::new(), pid: 1, minimized: w % 4 == 3, monitor: 1 });
         }
     }
+    // As on the real bar, what is in a launcher is not among the other apps.
+    let launched: Vec<String> = st.cfg.bar.launched().cloned().collect();
+    st.tasks.retain(|t| !launched.contains(&t.id));
     st.active = 21;
     st.attention.insert(61);
     st.switch = st.wins.iter().map(|w| w.hwnd).collect();
@@ -632,7 +640,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
         }
     }
-    st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
+    st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("Wallpaper".into(), r"C:\Windows\Web\Wallpaper".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st
 }

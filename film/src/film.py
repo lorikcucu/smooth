@@ -90,31 +90,6 @@ def phrase(s, words, t, t0, t1, y, size=84, col=WHITE, x=960, gap=0.055, shadow=
         cx += l + sp
 
 
-def pointer(s, mv, x, y, k, press=0.0, alpha=1.0):
-    f = 'pointer'
-    if f not in s.tx:
-        q = 16
-        P = [(0, 0), (0, 17.2), (4.2, 13.4), (7.0, 19.9), (10.0, 18.6), (7.3, 12.3), (12.6, 12.0)]
-        W = 30 * q
-        im = Image.new('L', (W, W))
-        d = ImageDraw.Draw(im)
-        pts = [((a + 4) * q, (c + 4) * q) for a, c in P]
-        d.polygon(pts, fill=255)
-        im = im.filter(ImageFilter.GaussianBlur(q * 0.75)).point(lambda v: clamp((v - 108) * 9, 0, 255))
-        big = im.filter(ImageFilter.MaxFilter(17)).filter(ImageFilter.GaussianBlur(3))
-        sh = im.filter(ImageFilter.GaussianBlur(q * 1.5))
-        a = np.zeros((W, W, 4), 'f4')
-        sh = np.roll(np.asarray(sh) / 255.0, (int(1.6 * q), int(0.5 * q)), (0, 1))
-        B = np.asarray(big) / 255.0
-        I = np.asarray(im) / 255.0
-        a[..., 3] = 1 - (1 - sh * 0.45) * (1 - B)
-        c = np.where(a[..., 3:] > 0, (I[..., None] * 1.0 + (1 - I[..., None]) * 0.10 * np.minimum(B[..., None], 1)), 0)
-        a[..., :3] = c
-        s.load(f, Image.fromarray((np.clip(a, 0, 1) * 255).astype('u1')).resize((W // 2, W // 2), Image.LANCZOS))
-    z = k * (1 - 0.14 * press)
-    s.pic(mv, f, (x - 4 * z, y - 4 * z, 30 * z, 30 * z), alpha)
-
-
 # ---- the bar --------------------------------------------------------------------------------
 ORDER = ['cpu', 'status', 'pill', 'apps', 'ai']
 WID = dict(cpu=135, status=293, apps=388, ai=40)

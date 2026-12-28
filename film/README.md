@@ -1,9 +1,24 @@
-# The film
+# The pictures and the film
 
-Half a minute about Smooth, and a short silent loop for the top of a page. Everything you see is drawn by code:
+The pictures of the readme, among them a short silent loop, and the film of the original, half a minute long. Everything you see is drawn by code:
 the program paints its own views (`smooth --render layers`), and `src/stage.py` puts them on glass.
 
-## Building it
+## The pictures of the readme
+
+They need Git Bash, Python with `numpy scipy pillow moderngl` and a graphics card:
+
+```sh
+cargo build --release
+sh film/pictures.sh
+```
+
+The result is in `docs/images`. `python film/src/readme.py dark` makes one of the still pictures again, and
+`python film/src/banner.py a.png 10 12 34 88` shows single frames of the loop.
+
+## Building the film
+
+The film is about the original. Its shots expect the bar of the original, in the middle of the screen and with the weather, and have not
+been changed for this fork.
 
 You need Git Bash, Python with `numpy scipy pillow moderngl soundfile playwright`, ffmpeg, Edge and a graphics card.
 Save the music as `film/audio/kv-pool.mp3`, then:
@@ -13,7 +28,7 @@ cargo build --release
 sh film/build.sh
 ```
 
-The result is in `film/out`, and the loop also becomes `docs/images/banner.webp`. A look at a part of it takes seconds:
+The result is in `film/out`. A look at a part of it takes seconds:
 
 ```sh
 python film/src/still.py a.png 960 2 1.0 b4.2 b17        # single frames; b4.2 is the beat 4.2
@@ -23,6 +38,7 @@ python film/src/proxy.py a.mp4 1280 6 b16 b28 film/audio/master.wav
 ## Where things are
 
 - `src/film.py`: the shots, from the first to the last. Times are beats of the music, 129 to the minute.
+- `src/readme.py`: the still pictures of the readme. `src/banner.py`: the loop at the top of it.
 - `src/stage.py`: the camera, the glass, the words, light and exposure. Movement uses the springs of `crates/motion`.
 - `src/silk.glsl`: the wallpapers.
 - `src/card.py`: the invitation to Discord in the readme. The sign of Discord is from [Simple Icons](https://simpleicons.org).

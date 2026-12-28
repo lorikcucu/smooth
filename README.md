@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
+<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: an app opens from the launcher, the pill shows music and a message, and two buttons switch the sound output and the microphone"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
 <p align="center"><a href="https://github.com/fursonek/smooth">The original Smooth</a> · <a href="#what-is-different-here">What is different here</a> · <a href="#getting-it">Getting it</a></p>
@@ -8,7 +8,7 @@
 > version 0.6.0. It is not the official version, and the people who make the original do not support it. If you want updates, weather
 > or online calendars, use [the original](https://github.com/fursonek/smooth).
 
-![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
+![Dark theme: Start on the left, the home panel in the middle and quick settings on the right, above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
@@ -17,6 +17,8 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 ## What is different here
+
+![Both ends of the bar: apps and a launcher on the left, sound output, microphone, clock and the button for the desktop on the right](docs/images/bar.webp)
 
 - **A classic bar.** Apps stand on the left, the clock and the notification area on the right, like on the taskbar Windows used to have.
   *Settings → Bar* can put everything back in the middle. Tiles have equal heights and even spacing, with no shadows and no lift under
@@ -29,8 +31,8 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 - **No network code.** The updater, weather, online calendars, GitHub activity and AI plan limits from an address are removed.
   Web results in Start are off unless you switch them on.
 
-The pictures and the banner here, [the design notes](docs/DESIGN.md) and [the changelog](CHANGELOG.md) come from the original, so they
-still show or mention some of what was removed.
+[The design notes](docs/DESIGN.md) and [the changelog](CHANGELOG.md) come from the original, so they still mention some of what was
+removed.
 
 ## What it does
 
@@ -81,7 +83,7 @@ permission, and a click opens that thread. Off until you switch it on under *Not
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
 mode, colour picker, night light, and the icons other programs keep in the notification area.
 
-![Light theme in the original: weather, home panel and Start](docs/images/light.jpg)
+![Light theme: the settings of the launcher, and where the sound goes](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations.
@@ -212,7 +214,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 | [`crates/shell`](crates/shell) | the program |
 
 [docs/DESIGN.md](docs/DESIGN.md) explains how it works and why. [CONTRIBUTING.md](CONTRIBUTING.md) says how to change it.
-The film and the banner above are code too: see [`film`](film).
+The pictures above are made by code too: see [`film`](film).
 
 ## Licence
 
