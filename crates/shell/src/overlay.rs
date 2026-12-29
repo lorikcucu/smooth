@@ -465,7 +465,8 @@ impl Overlay {
     /// be on Explorer's list without counting.
     pub fn check_strip(&mut self, st: &State) {
         // With several screens Explorer takes seconds for all of them. A strip it has not come to yet is not lost.
-        if self.strip.is_none() || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
+        let game = smooth_platform::taskbar::GAME.load(std::sync::atomic::Ordering::SeqCst);
+        if self.strip.is_none() || game || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
             return;
         }
         let deep = (layout::strip(st) * self.scale).round() as i32;
@@ -1268,6 +1269,13 @@ impl Overlay {
             self.wake();
         }
         self.mask(st);
+    }
+    /// Off the screen at once, without a goodbye: a game wants it for itself.
+    pub fn clear_off(&mut self) {
+        if self.side == Side::Gone {
+            (self.hide_at, self.out) = (None, true);
+            win::visible(self.show, false);
+        }
     }
     fn wake(&mut self) {
         self.hide_at = None;

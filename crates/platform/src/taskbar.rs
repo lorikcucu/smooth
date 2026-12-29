@@ -237,6 +237,10 @@ fn solid(h: HWND) {
     }
 }
 
+/// A game has the screen. Whatever Explorer is asked about its taskbar or the space next to it makes it arrange the desktop
+/// anew, and a game in exclusive full screen may lose the screen over that. What is left out has to be made up for later.
+pub static GAME: AtomicBool = AtomicBool::new(false);
+
 /// It is not ours, or is being given back, so nobody may hide it again. A copy that never took it leaves it alone, even
 /// if there is a note of another one.
 static RETURNED: AtomicBool = AtomicBool::new(true);
@@ -277,7 +281,8 @@ pub fn cover() {
 pub fn cover_again() {
     cover();
     ask(|| {
-        if !RETURNED.load(SeqCst) && hidden() {
+        // Asked again here: the game may have come back while this was waiting.
+        if !RETURNED.load(SeqCst) && hidden() && !GAME.load(SeqCst) {
             clear_all();
             // Being told makes Explorer arrange its taskbars anew, and it may show one of them again over that.
             if state() & ABS_AUTOHIDE == 0 {

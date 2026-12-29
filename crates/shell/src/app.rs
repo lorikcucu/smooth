@@ -30,7 +30,7 @@ use smooth_platform::{audio, badges, keyboard, keys, media, net, notify, power, 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::Result;
@@ -145,6 +145,9 @@ struct TrayMenu {
 const PAINT_AGAIN: u32 = 8;
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How long to watch closely for a game that comes back to fill the screen, and how often, in milliseconds.
+const RETURN: Duration = Duration::from_secs(3);
+const WATCH: u64 = 80;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How long the pill of an upright bar lies there for what has just begun.
@@ -382,6 +385,8 @@ pub struct App {
     /// One of our own events that was just written down, to scroll to.
     pub written: Option<usize>,
     apps_at: Option<Instant>,
+    /// When a game came to the front that did not fill the screen yet.
+    returning: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
     /// When the settings file was written that we know.
@@ -538,6 +543,7 @@ impl App {
             reveal: false,
             written: None,
             apps_at: None,
+            returning: None,
             apps_again: vec![],
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
@@ -985,7 +991,8 @@ impl App {
                     // Over a program that runs as administrator no keys are heard.
                     self.look_at_keyboard();
                 }
-                self.after(Tick::Look, self.pause());
+                self.returning = self.returning.filter(|t| !self.game && t.elapsed() < RETURN);
+                self.after(Tick::Look, if self.returning.is_some() { WATCH } else { self.pause() });
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
@@ -1085,6 +1092,8 @@ impl App {
                 self.reserve();
                 self.look_around();
             }
+            // A game may have changed the resolution. New windows would push it aside, so that waits until it is over.
+            Tick::Display if self.game || self.game_in_front() => self.after(Tick::Display, 1000),
             Tick::Display => self.rebuild(),
             // Not while Explorer still has a screen to go.
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
@@ -1295,6 +1304,13 @@ impl App {
         }
         if ACTIVATED.contains(&code) {
             self.activated();
+            if self.game_in_front() {
+                // Nothing of ours may come up over it now, and what is there has to go at once.
+                taskbar::GAME.store(true, SeqCst);
+                self.returning = Some(Instant::now());
+                self.later(Tick::Look, 0);
+                return self.after(Tick::Windows, 40);
+            }
             // Nothing of ours goes above what has just taken the whole screen: a game may lose it again over that.
             let full = wins::fullscreen(wins::foreground());
             for s in self.screens.iter().filter(|s| full != Some(s.m.id)) {
@@ -1429,6 +1445,15 @@ impl App {
                 let _ = s.with(&self.st, self.motion, Slot::Bar(i), |cx, s| s.page.poke(cx, id, p));
             }
         }
+    }
+    /// Is this window one of a game that is known?
+    fn is_game(&self, h: isize) -> bool {
+        let exe = self.st.wins.iter().find(|w| w.hwnd == h).map(|w| w.exe.to_lowercase()).unwrap_or_default();
+        known_game(&exe, &self.st.cfg.games.exes) || wins::listed_game(&exe)
+    }
+    /// A game that is to have the screen, also before it fills it.
+    fn game_in_front(&self) -> bool {
+        self.st.cfg.games.step_aside && (self.is_game(wins::foreground()) || wins::game_running())
     }
     /// The icon hops until the app has a new window, or it takes too long.
     pub fn starts(&mut self, id: &str) {
@@ -2351,21 +2376,27 @@ impl App {
             }
         }
         let front_is_game = !covered.is_empty() && {
-            let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
             let large = || wins::fullscreen(front).is_some() || scaled.contains(&wins::monitor_of(front));
-            self.xbox || known && large() || wins::game_running()
+            self.xbox || self.is_game(front) && large() || wins::game_running()
         };
         let front_is_shell_overlay = self.game && !front_is_game && wins::shell_overlay(front);
         let game = step_aside_game(self.st.cfg.games.step_aside, self.game, !covered.is_empty(), front_is_game, front_is_shell_overlay);
         let changed = game != self.game;
+        // Not while one is just coming back: it does not fill the screen yet.
+        taskbar::GAME.store(game || self.returning.is_some_and(|t| t.elapsed() < RETURN) && self.game_in_front(), SeqCst);
         if changed {
             self.game = game;
             if game {
                 self.close(false);
                 self.take_keys();
             } else {
-                self.take_over();
+                // The taskbar has been hidden all the time. Only what was left out during the game is made up for.
+                self.take_keys();
+                if self.st.cfg.general.replace_taskbar && !self.run.trial {
+                    taskbar::cover();
+                    self.after(Tick::Cover, 1500);
+                }
+                self.later(Tick::Display, 1500);
             }
             self.dirty |= topic::CLOCK;
         }
@@ -2393,6 +2424,11 @@ impl App {
             self.close(false);
         }
         self.aside();
+        if changed && self.game {
+            for s in self.screens.iter_mut().filter(|s| taken(&self.covered, s.m.id)) {
+                s.clear_off();
+            }
+        }
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -3515,6 +3551,11 @@ fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: 
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }
 
+/// Games by where they are or by what somebody has written down. `exe` is a full path in small letters.
+fn known_game(exe: &str, more: &[String]) -> bool {
+    exe.contains("\\steamapps\\common\\") || exe.contains("\\riot games\\") && exe.contains("\\game\\") || more.iter().any(|e| !e.is_empty() && exe.ends_with(&e.to_lowercase()))
+}
+
 /// Does a game have this screen? One that is not seen on any may have them all.
 fn taken(covered: &[isize], screen: isize) -> bool {
     covered.is_empty() || covered.contains(&screen)
@@ -3581,6 +3622,19 @@ mod tests {
         assert_eq!((seen(&[]), seen(&[2])), (vec![2, 3], vec![3]));
     }
 
+    #[test]
+    fn games_are_known_by_their_place() {
+        let more = ["Mine.exe".to_string(), String::new()];
+        for (exe, is) in [
+            (r"d:\steamapps\common\a\a.exe", true),
+            (r"c:\riot games\league of legends\game\league of legends.exe", true),
+            (r"c:\riot games\riot client\riotclientservices.exe", false),
+            (r"c:\some\mine.exe", true),
+            (r"c:\some\other.exe", false),
+        ] {
+            assert_eq!(super::known_game(exe, &more), is, "{exe}");
+        }
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

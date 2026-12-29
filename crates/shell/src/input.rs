@@ -1879,10 +1879,15 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    wins::activate(h);
+                    self.switch_to(h);
                 }
             }
         }
+    }
+    /// Go to a window. While it takes over from a game nobody may be in front for a moment, so this is remembered at once.
+    pub fn switch_to(&mut self, h: isize) {
+        wins::activate(h);
+        smooth_core::tasks::used(&mut self.recent, h);
     }
     /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
     fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
