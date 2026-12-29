@@ -7,13 +7,12 @@ use smooth_core::color::{Color, Contrast, Palette};
 use smooth_core::config::{Agents, Animations, AppsOn, AtRest, Border, Calendar, Config, Corner, DateShows, Hide, Island, Previews, Profile, Saving, Several, Tool, TrayDrop};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
+use smooth_core::feeds::Weather;
 use smooth_core::habits::Habits;
 use smooth_core::i18n::{self, tr};
 use smooth_core::ics::Event;
 use smooth_core::jumps::Group;
 use smooth_core::lyrics::{self, Line};
-use smooth_core::release::{Release, Version};
 use smooth_core::start::{Folder, StartPins, Tile};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -43,8 +42,6 @@ pub enum What {
     Clips,
     /// The screenshot that was just taken.
     Shot,
-    /// A new version, and what is new in it.
-    Update,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -170,8 +167,6 @@ pub enum Field {
     Agenda,
     Timer,
     WifiPassword,
-    Town,
-    Github,
     Calendar,
     /// A file or address with limits.
     Limits,
@@ -381,9 +376,6 @@ pub enum Act {
     /// Take a file off the list of those opened last. The file itself stays.
     Unlist(String),
     Copy(String),
-    Town(Town),
-    /// The weather is to be that of where the computer is.
-    Here,
     Set(Change),
     Autostart(bool),
     /// Copy this program to the user's programs and go on from there.
@@ -393,9 +385,6 @@ pub enum Act {
     KeepSettings,
     LoadSettings,
     Claude(Claude),
-    /// Ask for a new version now.
-    LookForUpdate,
-    Update,
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -482,40 +471,10 @@ pub enum To {
     Thread(String),
     /// A file that was downloaded.
     File(String),
-    Update,
     /// A timer that is over; whether it was one to focus.
     Timer(bool),
     /// Something in the calendar, with the address if it is a video call.
     Event(Option<String>),
-}
-
-/// What is known about new versions.
-#[derive(Clone, Debug, Default)]
-pub struct Update {
-    /// The newest one, which may be the one that is running.
-    pub release: Option<Release>,
-    pub stage: Stage,
-    /// When GitHub answered last, in local time.
-    pub looked: Option<i64>,
-}
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Stage {
-    #[default]
-    Rest,
-    Looking,
-    Fetching(f32),
-    /// In place; this copy is about to end.
-    Ready,
-    Failed(String),
-}
-impl Update {
-    /// A version newer than this one.
-    pub fn newer(&self) -> Option<&Release> {
-        self.release.as_ref().filter(|r| r.version > Version::own())
-    }
-    pub fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -723,7 +682,6 @@ pub struct State {
     pub weather: Option<Weather>,
     /// The day whose hours the weather shows.
     pub forecast: usize,
-    pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
@@ -733,7 +691,6 @@ pub struct State {
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
-    pub update: Update,
     /// A small picture of the desktop of each screen.
     pub desktops: std::collections::HashMap<isize, Rc<Bitmap>>,
     /// The virtual desktops, known while the bar has something to do with them.
@@ -924,7 +881,6 @@ impl State {
             tray_drag: None,
             weather: None,
             forecast: 0,
-            towns: vec![],
             events: vec![],
             own: vec![],
             todos: vec![],
@@ -934,7 +890,6 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             github: vec![],
-            update: Update::default(),
             desktops: Default::default(),
             desks: Default::default(),
             wallpapers: vec![],

@@ -1102,7 +1102,7 @@ impl Default for General {
             calendar: Calendar::Gregorian,
             second_calendar: Calendar::Off,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
@@ -1432,6 +1432,21 @@ impl Config {
         self.home.remind_minutes = self.home.remind_minutes.clamp(0, 24 * 60);
         self.home.timers = self.home.timers.map(|m| m.clamp(1, 180));
         self.feeds.remember = self.feeds.remember.clamp(10, 1000);
+        self.offline();
+    }
+    /// This fork has no code that goes online. Whatever would need it is off, also when settings of the original ask for it.
+    fn offline(&mut self) {
+        let here = |s: &String| !s.contains("://");
+        self.general.updates = false;
+        (self.weather.town, self.weather.air) = (None, false);
+        self.pill.lyrics = false;
+        if self.pill.at_rest == AtRest::Weather {
+            self.pill.at_rest = AtRest::Date;
+        }
+        self.feeds.github.clear();
+        self.feeds.calendars.retain(here);
+        self.ai.sources.retain(here);
+        self.bar.put(Island::Github, None);
     }
     /// The settings after somebody else changed the file. `None` while it is not whole: an editor may be halfway through, and a slip
     /// must not throw away what is in use.
@@ -1626,7 +1641,7 @@ mod tests {
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
-        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
+        c.feeds.calendars.push("C:\\Łódź\\work.ics".into());
         c.bar.pins = Some(vec!["a".into()]);
         c.bar.always_show.push("chat".into());
         c.bar.profiles.insert("a".into(), Profile { name: "Work".into(), command: "\"C:\\b.exe\" --profile=2".into(), ..Default::default() });
@@ -1639,6 +1654,23 @@ mod tests {
         assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.profiles.is_empty(), "nobody needs it any more");
     }
 
+    #[test]
+    fn nothing_goes_online_whatever_the_settings_say() {
+        let mut c = Config::default();
+        c.offline();
+        assert_eq!(c, Config::default(), "off from the start");
+        c.general.updates = true;
+        c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
+        (c.pill.lyrics, c.pill.at_rest, c.feeds.github) = (true, AtRest::Weather, "ada".into());
+        for list in [&mut c.feeds.calendars, &mut c.ai.sources] {
+            *list = vec!["https://example.com/a".into(), "C:\\mine\\a".into()];
+        }
+        c.bar.put(Island::Github, Some(Zone::Left));
+        let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!((c.general.updates, &c.weather.town, c.pill.lyrics, c.pill.at_rest), (false, &None, false, AtRest::Date));
+        assert_eq!((c.bar.zone(Island::Github), c.feeds.github.as_str()), (None, ""));
+        assert_eq!((&c.feeds.calendars[..], &c.ai.sources[..]), (&["C:\\mine\\a".to_string()][..], &["C:\\mine\\a".to_string()][..]), "files on this PC stay");
+    }
     #[test]
     fn the_pill_greets_unless_told_otherwise() {
         assert_eq!(Config::parse("[pill]\nat_rest = \"fireworks\"").pill.at_rest, AtRest::Greeting);
@@ -1714,10 +1746,10 @@ mod tests {
         let mut c = Config::parse("[bar]\nleft = ['disk', 'disk', 'tray']\nright = ['tray', 'status']\norder = ['disk', 'pill', 'status', 'apps', 'cpu']").bar;
         assert_eq!((&c.left[..], &c.order[..], &c.right[..]), (&[Disk, Tray][..], &[Pill, Apps, Cpu][..], &[Status][..]));
         assert_eq!(c.islands().collect::<Vec<_>>(), [Disk, Tray, Pill, Apps, Cpu, Status]);
-        c.put(Github, Some(Zone::Right));
+        c.put(Network, Some(Zone::Right));
         c.put(ShowDesktop, Some(Zone::Right));
         c.put(Memory, Some(Zone::Right));
-        assert_eq!(c.right, [Memory, Github, Status, ShowDesktop], "the corner keeps what is in it");
+        assert_eq!(c.right, [Memory, Network, Status, ShowDesktop], "the corner keeps what is in it");
         c.put(Disk, Some(Zone::Middle));
         c.put(Disk, Some(Zone::Middle));
         c.put(Cpu, None);

@@ -154,7 +154,6 @@ pub fn uninstall() -> Done {
     }
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
-    crate::update::clean_beside(&to);
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();

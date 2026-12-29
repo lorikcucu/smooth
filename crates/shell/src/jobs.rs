@@ -1,13 +1,11 @@
-//! Work done away from the interface: files, network, pictures. Each job sends its result back.
+//! Work done away from the interface: files, pictures. Each job sends its result back.
 use crate::ask::{self, Audience, Outcome, Who};
 use smooth_core::agents::{Agent, Maker};
 use smooth_core::color::Color;
 use smooth_core::config::{Ai, Config, Tool};
 use smooth_core::date::{self, Date};
-use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
-use smooth_core::lyrics::{self, Song};
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, read_text, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
@@ -19,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -35,10 +33,7 @@ impl Turn {
         self.0.load(SeqCst) == turn
     }
 }
-pub static WEATHER: Turn = Turn(AtomicU64::new(0));
-pub static TOWNS: Turn = Turn(AtomicU64::new(0));
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
-pub static GITHUB: Turn = Turn(AtomicU64::new(0));
 pub static DOCUMENTS: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
@@ -48,8 +43,6 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
-    /// Recordings of the song with that key; `None` if nobody answered.
-    Songs(String, Option<Vec<Song>>),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     /// A key has changed the brightness, or could do no more.
@@ -104,20 +97,10 @@ pub enum Msg {
     /// The last files of the app whose menu was opened.
     Documents(u64, Vec<String>),
     Files(String, Vec<os::files::Hit>),
-    Weather(u64, Option<Weather>),
-    Towns(u64, Vec<Town>),
-    /// Latitude and longitude of this computer, if Windows tells.
-    Here(u64, Option<(f64, f64)>),
     Events(u64, Vec<Event>),
-    Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     /// One of the programs has answered, or a file with limits was written.
     MoreLimits,
-    Release(crate::update::Answer),
-    /// How much of the new version is here, 0–1.
-    Fetched(f32),
-    /// It is in place, or what went wrong.
-    Updated(Result<(), String>),
     /// The agents of a program, if they could be read, and the files that tell about them where they are not always the same.
     Agents(Maker, Option<Vec<Agent>>, Vec<PathBuf>),
     /// The desktop picture of every screen, the accent colour of the main one, and blurred pictures for the glass.
@@ -452,94 +435,22 @@ pub fn files(link: &Link, query: String, everything: bool) {
     });
 }
 
-pub fn weather(link: &Link, t: &Town, air: bool) {
-    let url = format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7",
-        t.lat, t.lon
-    );
-    let air = air.then(|| format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.3}&longitude={:.3}&current=european_aqi,us_aqi", t.lat, t.lon));
-    let (link, turn) = (link.clone(), WEATHER.next());
-    thread("weather", move || {
-        let mut w = os::web::get(&url).ok().and_then(|j| feeds::weather(&j));
-        if let (Some(w), Some(air)) = (&mut w, air) {
-            w.air = os::web::get(&air).ok().and_then(|j| feeds::air(&j));
-        }
-        link.send(Msg::Weather(turn, w))
-    });
-}
-pub fn songs(link: &Link, key: String, url: String) {
-    let link = link.clone();
-    thread("lyrics", move || {
-        let found = match os::web::get(&url) {
-            Ok(j) => Some(lyrics::songs(&j)),
-            Err(e) if os::web::missing(&e) => Some(vec![]),
-            Err(_) => None,
-        };
-        link.send(Msg::Songs(key, found))
-    });
-}
-pub fn towns(link: &Link, name: &str) {
-    // It knows `zh`, but not `zh-tw`.
-    let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
-    let (link, turn, names) = (link.clone(), TOWNS.next(), feeds::town_names(name));
-    thread("towns", move || {
-        let ask = |name: &String| {
-            let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=50&language={lang}&name={}", smooth_core::search::encode(name));
-            Some(feeds::towns(&os::web::get(&url).ok()?, name)).filter(|t| !t.is_empty())
-        };
-        link.send(Msg::Towns(turn, names.iter().find_map(ask).unwrap_or_default()));
-    });
-}
-pub fn here(link: &Link) {
-    let (link, turn) = (link.clone(), TOWNS.next());
-    thread("here", move || link.send(Msg::Here(turn, os::place::here().ok())));
-}
-/// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
+/// Calendars from last year to next year, from files on this PC.
+pub fn calendars(link: &Link, files: Vec<String>) {
     // Many years of appointments can be longer than other documents.
     const LARGEST: usize = 32 << 20;
     let (link, turn) = (link.clone(), CALENDARS.next());
     thread("calendars", move || {
         let today = Date::of(os::util::local_now());
-        let dir = data_dir().join("calendars");
-        let _ = std::fs::create_dir_all(&dir);
         let mut all = vec![];
-        for u in &urls {
-            let local = std::path::Path::new(u).is_file();
-            let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = if local {
-                ics::read_file(std::path::Path::new(u), LARGEST).unwrap_or_default()
-            } else {
-                match os::web::get_up_to(u, LARGEST) {
-                    Ok(t) if ics::whole(&t) => {
-                        let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
-                        t
-                    }
-                    _ => std::fs::read_to_string(&copy).unwrap_or_default(),
-                }
-            };
+        for f in &files {
+            let text = ics::read_file(Path::new(f), LARGEST).unwrap_or_default();
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
         all.sort_by_key(|e| e.start);
         link.send(Msg::Events(turn, all));
     });
 }
-fn hash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
-}
-pub fn github(link: &Link, user: &str) {
-    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return;
-    }
-    let url = format!("https://github.com/users/{user}/contributions");
-    let (link, turn) = (link.clone(), GITHUB.next());
-    thread("github", move || {
-        if let Ok(t) = os::web::get(&url) {
-            link.send(Msg::Github(turn, feeds::contributions(&t)));
-        }
-    });
-}
-
 /// Where the status line command leaves what Claude Code told it about an account; the usual one has no name.
 pub fn claude_file(account: &str) -> PathBuf {
     data_dir().join(if account.is_empty() { "claude.json".into() } else { format!("claude-{account}.json") })
@@ -644,10 +555,7 @@ fn read_limits(cfg: &Ai) -> Option<(Vec<Plan>, Found)> {
     all.extend(t3);
     all.extend(orca.into_iter().flatten());
     for s in &cfg.sources {
-        let own = match s.starts_with("https://") {
-            true => usage::own(&fetched(s), s, os::util::now()),
-            false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
-        };
+        let own = os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default();
         found.own.push(own.len());
         all.extend(own);
     }
@@ -666,34 +574,6 @@ pub fn watch_source(link: &Link, path: &str) -> Option<os::files::Watch> {
             link.send(Msg::MoreLimits);
         }
     })
-}
-/// A page that was asked for before.
-struct Page {
-    url: String,
-    text: String,
-    /// When it came. `None` while somebody is still waiting for it.
-    at: Option<Instant>,
-}
-/// A page, asked for at most every five minutes.
-fn fetched(url: &str) -> String {
-    static KEPT: Mutex<Vec<Page>> = Mutex::new(vec![]);
-    kept(&KEPT, url, || os::web::get(url).unwrap_or_default())
-}
-/// Nobody waits for a page that somebody else is fetching: a server may take very long, and the other limits have nothing to do with it.
-fn kept(pages: &Mutex<Vec<Page>>, url: &str, get: impl FnOnce() -> String) -> String {
-    {
-        let mut pages = pages.lock().unwrap();
-        match pages.iter_mut().find(|p| p.url == url) {
-            Some(p) if p.at.is_none_or(|t| t.elapsed().as_secs() < 290) => return p.text.clone(),
-            Some(p) => p.at = None,
-            None => pages.push(Page { url: url.into(), text: String::new(), at: None }),
-        }
-    }
-    let text = get();
-    if let Some(p) = pages.lock().unwrap().iter_mut().find(|p| p.url == url) {
-        (p.text, p.at) = (text.clone(), Some(Instant::now()));
-    }
-    text
 }
 type Dated = (std::time::SystemTime, PathBuf);
 fn orca_file() -> Option<Dated> {
@@ -885,25 +765,5 @@ mod tests {
         };
         assert_eq!((used(15, 1), used(20, 1), used(20, 2)), (15.0, 15.0, 20.0));
         let _ = std::fs::remove_file(f);
-    }
-    #[test]
-    fn a_slow_server_holds_up_nobody_else() {
-        let pages = Mutex::new(vec![]);
-        kept(&pages, "slow", || {
-            // While this one is still on its way.
-            assert_eq!(kept(&pages, "quick", || "b".into()), "b");
-            assert_eq!(kept(&pages, "slow", || unreachable!("asked for twice")), "");
-            "a".into()
-        });
-        for (url, text) in [("slow", "a"), ("quick", "b")] {
-            assert_eq!(kept(&pages, url, || unreachable!("asked for again too soon")), text);
-        }
-        // Once it is old it is fetched again, and until then the last answer counts.
-        pages.lock().unwrap()[0].at = Instant::now().checked_sub(std::time::Duration::from_secs(300));
-        let text = kept(&pages, "slow", || {
-            assert_eq!(kept(&pages, "slow", || unreachable!("asked for twice")), "a");
-            "c".into()
-        });
-        assert_eq!(text, "c");
     }
 }

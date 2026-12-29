@@ -29,7 +29,6 @@ pub mod night;
 pub mod notify;
 pub mod ocr;
 pub mod opencode;
-pub mod place;
 pub mod power;
 pub mod privacy;
 pub mod sqlite;
@@ -40,7 +39,6 @@ pub mod util;
 pub mod vault;
 pub mod vpn;
 pub mod wallpaper;
-pub mod web;
 pub mod wins;
 
 use std::sync::Arc;

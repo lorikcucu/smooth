@@ -5,7 +5,6 @@ use crate::ask::{Outcome, Who};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
-use smooth_core::date::minutes;
 use smooth_core::i18n::{capital, english, percent, plural, tr, weekday_alone};
 use smooth_core::release::Version;
 use smooth_core::search::mentions;
@@ -34,7 +33,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
-        Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
+        Page::Feeds => (g::CALENDAR, tr("Calendars")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
@@ -66,9 +65,6 @@ pub fn draw(ui: &mut Ui, p: Page) {
         ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
-        if x == Page::About && ui.st.update.newer().is_some() {
-            ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
-        }
     }
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(26.0, 16.0);
@@ -295,11 +291,10 @@ pub fn date_name(st: &State, d: DateShows) -> String {
 }
 
 /// The ways of the pill to rest, with their names.
-pub fn at_rest() -> [(AtRest, &'static str); 6] {
+pub fn at_rest() -> [(AtRest, &'static str); 5] {
     [
         (AtRest::Greeting, tr("Greeting")),
         (AtRest::Date, tr("Date")),
-        (AtRest::Weather, tr("Weather")),
         (AtRest::Words, tr("Your own words")),
         (AtRest::Dot, tr("Only a dot")),
         (AtRest::Nothing, tr("Nothing")),
@@ -408,7 +403,6 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.keys",
             "pill.progress",
             "pill.player",
-            "pill.lyrics",
             "home.new_songs",
         ],
         Page::Apps => &[
@@ -481,9 +475,9 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
-        Page::Feeds => &["weather.units", "weather.air"],
+        Page::Feeds => &[],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
-        Page::About => &["general.updates"],
+        Page::About => &[],
     }
 }
 /// What starts over with a page and what that is called. With About it is everything that is on a page.
@@ -740,7 +734,7 @@ fn islands(l: &mut List) {
         false if st.rtl => [tr("Right"), tr("Left")],
         false => [tr("Left"), tr("Right")],
     };
-    for i in Island::ALL.iter().copied() {
+    for i in Island::ALL.iter().copied().filter(|i| *i != Island::Github) {
         let now = cfg.bar.zone(i);
         let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
         // The tray is there as soon as something is pinned to it.
@@ -840,43 +834,6 @@ fn islands(l: &mut List) {
         l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
     }
     l.pick(tr("A click on the clock opens"), "", picks!(cfg.status.calendar, status.calendar; tr("Home") => false, tr("Calendar") => true));
-    if cfg.weather.town.is_some() {
-        symbol(l, tr("Weather"), Symbol::Weather);
-    }
-    symbol(l, tr("Network"), Symbol::Network);
-    symbol(l, tr("Sound"), Symbol::Sound);
-    if st.battery.is_some() {
-        symbol(l, tr("Battery"), Symbol::Battery);
-        if cfg.status.shows(Symbol::Battery) {
-            l.pick(
-                tr("Battery percentage"),
-                &tr("Low is {} or less").replace("{}", &percent(Status::LOW)),
-                picks!(cfg.status.battery_percent, status.battery_percent; tr("Always") => Percentage::Always, tr("When low") => Percentage::Low, tr("Never") => Percentage::Never),
-            );
-        }
-    }
-    if st.net.bluetooth.is_some() {
-        l.toggle(tr("Batteries of devices"), tr("A small ring for each one that is connected over Bluetooth"), cfg.status.devices, |c| c.status.devices ^= true);
-    }
-    if !super::bar::opens_quick(st) {
-        l.note(tr("Right-click the bar to open the quick settings."));
-    }
-    symbol(l, tr("Microphone in use"), Symbol::Microphone);
-    symbol(l, tr("Camera in use"), Symbol::Camera);
-    l.pick(
-        tr("Keyboard language"),
-        tr("Automatic: when there is more than one"),
-        picks!(cfg.status.keyboard, status.keyboard; tr("Automatic") => Shows::Auto, tr("Always") => Shows::Always, tr("Never") => Shows::Never),
-    );
-    if cfg.status.keyboard != Shows::Never {
-        l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
-    }
-    pill(l);
-}
-
-fn pill(l: &mut List) {
-    let st = l.ui.st;
-    let cfg = &st.cfg;
     l.section(tr("Pill"));
     let rests = at_rest();
     let widest = rests.iter().map(|r| l.ui.p.measure(r.1, 13.0, 600)).fold(0.0, f32::max);
@@ -885,7 +842,6 @@ fn pill(l: &mut List) {
     l.select(tr("The pill at rest"), about, label, widest, Menu::AtRest);
     match cfg.pill.at_rest {
         AtRest::Words => l.field(tr("Your own words"), tr("Without any, it greets you"), Field::Words, &super::bar::greeting(st)),
-        AtRest::Weather if cfg.weather.town.is_none() => l.button(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), tr("Choose"), Act::Open(What::Settings(Page::Feeds))),
         _ => {}
     }
     l.toggle(tr("Music"), tr("What plays is listed below, so that you can leave it out"), cfg.pill.music, |c| c.pill.music ^= true);
@@ -904,7 +860,6 @@ fn pill(l: &mut List) {
         l.toggle(tr("Keys for the music"), tr("Previous, pause and next while you point at the pill"), cfg.pill.keys, |c| c.pill.keys ^= true);
         l.toggle(tr("How far the song is"), tr("A thin line at the bottom of the pill"), cfg.pill.progress, |c| c.pill.progress ^= true);
         l.toggle(tr("The player on its own"), tr("A click on the music opens only the player instead of all of Home"), cfg.pill.player, |c| c.pill.player ^= true);
-        l.toggle(tr("Lyrics"), tr("Title and artist of what plays go to lrclib.net"), cfg.pill.lyrics, |c| c.pill.lyrics ^= true);
     }
     if st.bright.is_some() {
         l.toggle(tr("Brightness"), tr("The pill shows it instead of the Windows bubble"), cfg.pill.brightness, |c| c.pill.brightness ^= true);
@@ -1248,7 +1203,7 @@ fn ai(l: &mut List) {
         c.ai.codex |= c.ai.ask_codex;
     });
     for (i, s) in cfg.ai.sources.iter().enumerate() {
-        let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
+        let name = smooth_platform::util::file_stem(s);
         let sub = match st.found.own.get(i) {
             Some(0) => tr("No limits in there").to_string(),
             Some(n) => plural(*n as u64, "account with limits", "accounts with limits"),
@@ -1257,7 +1212,7 @@ fn ai(l: &mut List) {
         let gone = s.clone();
         l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
     }
-    l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
+    l.field(tr("Something else"), "", Field::Limits, "C:\\…\\limits.json");
     l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
     if !st.accounts.is_empty() {
         l.section(tr("Accounts"));
@@ -1298,23 +1253,6 @@ fn ai(l: &mut List) {
 fn feeds(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
-    l.section(tr("Weather"));
-    match &cfg.weather.town {
-        Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
-        None => {
-            l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
-            for t in st.towns.iter().take(6) {
-                l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
-            }
-            if st.towns.is_empty() {
-                l.button(tr("Where I am"), tr("Asks Windows once, to about a kilometre"), tr("Choose"), Act::Here);
-            }
-        }
-    }
-    l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
-    if cfg.weather.town.is_some() {
-        l.toggle(tr("Air quality"), tr("With °C by the European index, with °F by the American one"), cfg.weather.air, |c| c.weather.air ^= true);
-    }
     l.section(tr("Calendars"));
     for (i, u) in cfg.feeds.calendars.iter().enumerate() {
         l.button(
@@ -1328,10 +1266,7 @@ fn feeds(l: &mut List) {
             })),
         );
     }
-    l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://… or C:\\…ics");
-    l.note(tr("Holidays come the same way: from the .ics address of a calendar with those of your country."));
-    l.section(tr("Accounts"));
-    l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+    l.field(tr("Add a calendar"), "", Field::Calendar, "C:\\…\\calendar.ics");
 }
 
 fn privacy(l: &mut List) {
@@ -1351,30 +1286,14 @@ fn privacy(l: &mut List) {
         &tr("And up to {} pictures").replace("{}", &Stash::pictures(cfg.feeds.remember).to_string()),
         picks!(cfg.feeds.remember, feeds.remember; "50" => 50, "150" => 150, "500" => 500),
     );
-    l.section(tr("What goes online"));
-    l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
-    l.note(tr("Lyrics come from lrclib.net, also only if you switch them on. It is told the title and the artist of each song, once."));
     l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
     l.button(tr("Settings in a file"), tr("For another PC or to be safe. The addresses of your calendars are in it too"), tr("Save…"), Act::KeepSettings);
     l.button(tr("Settings from a file"), tr("Takes the place of what is set now"), tr("Load…"), Act::LoadSettings);
 }
 
 fn about(l: &mut List) {
-    let st = l.ui.st;
-    let cfg = &st.cfg;
     l.section(smooth_core::APP);
-    let u = &st.update;
-    let title = format!("{} {}", tr("Version"), Version::own());
-    let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
-    match (&u.stage, u.newer()) {
-        (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-        (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
-        (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-        (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-        (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-        (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
-    }
-    l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+    l.row(&format!("{} {}", tr("Version"), Version::own()), "", 0.0);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
 }
@@ -1454,6 +1373,11 @@ mod tests {
             "search.hidden",
             "alerts.muted",
             "alerts.no_flash",
+            // Nothing here goes online, see `Config::offline`.
+            "general.updates",
+            "pill.lyrics",
+            "weather.units",
+            "weather.air",
             "weather.town",
             "feeds.github",
             "feeds.calendars",

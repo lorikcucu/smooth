@@ -16,7 +16,7 @@ use smooth_core::start::{StartPins, Tile};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
-use smooth_core::{feeds, quickadd, rect, Rect};
+use smooth_core::{quickadd, rect, Rect};
 use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, stats, taskbar, tray, util, vault, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
@@ -697,12 +697,6 @@ impl App {
                     self.say(tr("Copied"), &t);
                 }
             }
-            Act::Town(t) => {
-                self.st.drafts.insert(Field::Town, TextBox::default());
-                self.set_field(None);
-                self.set(|c| c.weather.town = Some(t));
-            }
-            Act::Here => jobs::here(&self.link),
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
@@ -745,14 +739,6 @@ impl App {
                 self.after(Tick::Limits, 0);
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
-            }
-            Act::LookForUpdate => self.look_for_update(),
-            Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
-                    self.st.update.stage = Stage::Fetching(0.0);
-                    self.dirty |= topic::UPDATE;
-                    crate::update::fetch(&self.link, r, self.run.trial);
-                }
             }
             Act::ColorPicker => {
                 self.close(false);
@@ -1042,16 +1028,9 @@ impl App {
                 self.set_field(None);
                 self.dirty |= topic::VIEW;
             }
-            Field::Town => {
-                if let Some(t) = self.st.towns.first().cloned() {
-                    clear(self);
-                    self.set_field(None);
-                    self.set(|c| c.weather.town = Some(t));
-                }
-            }
             Field::Calendar => {
                 let from = text.trim().trim_matches('"').to_string();
-                if let Some(url) = smooth_core::feeds::calendar(&from).or_else(|| smooth_core::feeds::calendar_file(&from)) {
+                if let Some(url) = smooth_core::feeds::calendar_file(&from) {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| {
@@ -1060,16 +1039,13 @@ impl App {
                         }
                     });
                 } else if !from.is_empty() {
-                    let path = from.contains('\\') || from.starts_with("file://") || (!from.contains("://") && from.contains('/'));
-                    self.say(tr(if path { "There is no such file" } else { "Only addresses that start with https:// work" }), "");
+                    self.say(tr("There is no such file"), &from);
                 }
             }
             Field::Limits => {
                 // Explorer copies paths in quotes.
                 let from = text.trim().trim_matches('"').to_string();
-                if from.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if from.starts_with("https://") || std::path::Path::new(&from).is_file() {
+                if std::path::Path::new(&from).is_file() {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| {
@@ -1081,7 +1057,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Words | Field::Engine | Field::Github => self.set_field(None),
+            Field::Name | Field::Words | Field::Engine => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -1099,10 +1075,6 @@ impl App {
             Field::Engine => {
                 let own = if t.is_empty() || t.contains("://") { t } else { format!("https://{t}") };
                 self.set(|c| c.search.own = own)
-            }
-            Field::Github => {
-                let name = feeds::github_user(&t).to_string();
-                self.set(|c| c.feeds.github = name)
             }
             _ => {}
         }

@@ -7,7 +7,6 @@ use crate::overlay::{floats, in_the_middle, Overlay, Panel, Scene, Shown, Side, 
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::ui::g;
-use crate::update::Answer;
 use crate::views::{self, bar, topic};
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
@@ -20,8 +19,6 @@ use smooth_core::config::{
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{comma, pair, tr};
 use smooth_core::jumps::{has_recent, Group};
-use smooth_core::lyrics::{self, Song};
-use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -80,7 +77,6 @@ pub enum Tick {
     /// The next line of the song.
     Line,
     /// Ask for the words of what has been playing for a moment.
-    Lyrics,
     /// A shortcut has rested over another shortcut.
     StartGroup,
     /// The pointer left a preview.
@@ -111,23 +107,16 @@ pub enum Tick {
     Switcher,
     Apps,
     Files,
-    Towns,
     Rescan,
     /// Switch night light, once the clicks have stopped.
     Night,
     /// Read the batteries of the devices with a ring.
     Devices,
-    Weather,
     Calendars,
-    Github,
     Limits,
     Agents,
     /// Has somebody else changed the settings file?
     Reread,
-    /// Is there a new version?
-    Update,
-    /// What an update has left behind can go.
-    Clean,
     Save,
     Restyle,
     /// The sliders for the place and the size of the bar are at rest.
@@ -160,8 +149,6 @@ const GIVE_BACK: u32 = 3;
 const CODE: Duration = Duration::from_secs(45);
 /// How long the pill of an upright bar lies there for what has just begun.
 const TOLD: Duration = Duration::from_millis(3500);
-/// How often to look for a new version, in milliseconds.
-const LOOK: u64 = 6 * 60 * 60_000;
 
 const CONFIG: &str = "config.toml";
 const TODOS: &str = "todos.json";
@@ -354,10 +341,6 @@ pub struct App {
     listening: Option<String>,
     /// Whether the volume of single programs can be seen.
     mixing: bool,
-    /// Songs whose words were asked for, `None` until there is an answer.
-    songs: HashMap<String, Option<Vec<Song>>>,
-    /// The song to ask for next.
-    wish: String,
     /// Whether somebody can see the words.
     sings: bool,
     used: (String, i64),
@@ -402,8 +385,6 @@ pub struct App {
     /// When the settings file was written that we know.
     config_at: Option<SystemTime>,
     devices: Devices,
-    /// About updates, from one run to the next.
-    memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
@@ -419,10 +400,6 @@ fn written(path: &Path) -> Option<SystemTime> {
 
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
-}
-/// What a song is remembered by.
-fn song_key(t: &media::Track) -> String {
-    format!("{}\n{}", t.title, t.artist)
 }
 
 /// The names of the apps that share a program with others, for `tasks::match_window`.
@@ -535,8 +512,6 @@ impl App {
             looks: 0,
             listening: None,
             mixing: false,
-            songs: HashMap::new(),
-            wish: String::new(),
             sings: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
@@ -563,7 +538,6 @@ impl App {
             apps_again: vec![],
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
-            memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
         };
@@ -597,7 +571,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Calendars, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.look_at_keyboard();
@@ -902,9 +876,6 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 if self.st.now.div_euclid(86_400) != was_day {
                     self.dirty |= topic::GITHUB;
-                    if !self.st.cfg.feeds.github.is_empty() {
-                        self.later(Tick::Github, 0);
-                    }
                 }
                 self.power();
                 self.look_at_keyboard();
@@ -1016,7 +987,6 @@ impl App {
             Tick::Tip => self.show_tip(),
             Tick::Peek => self.peek_now(),
             Tick::Line => self.dirty |= topic::MEDIA,
-            Tick::Lyrics => self.ask_lyrics(),
             // Nothing may change between press and release.
             Tick::Keys if !matches!(self.grab, crate::input::Grab::None) => self.after(Tick::Keys, 140),
             Tick::Keys => {
@@ -1054,12 +1024,6 @@ impl App {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
             }
-            Tick::Towns => {
-                let q = self.st.draft(Field::Town).trim().to_string();
-                if q.chars().count() >= 2 {
-                    jobs::towns(&self.link, &q);
-                }
-            }
             Tick::Rescan => {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
@@ -1083,25 +1047,11 @@ impl App {
                 self.devices.next = Instant::now() + Duration::from_secs(secs);
                 self.look_at_devices();
             }
-            Tick::Weather => {
-                if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t, self.st.cfg.weather.air);
-                    self.after(Tick::Weather, 30 * 60_000);
-                }
-            }
             Tick::Calendars => {
                 let urls = self.st.cfg.feeds.calendars.clone();
                 if !urls.is_empty() {
                     jobs::calendars(&self.link, urls);
                     self.after(Tick::Calendars, 30 * 60_000);
-                }
-            }
-            Tick::Github => {
-                if !self.st.cfg.feeds.github.is_empty() {
-                    jobs::github(&self.link, &self.st.cfg.feeds.github);
-                    // On the bar it is looked at all the time.
-                    let minutes = if self.st.cfg.bar.zone(Island::Github).is_some() { 15 } else { 60 };
-                    self.after(Tick::Github, minutes * 60_000);
                 }
             }
             Tick::Limits => {
@@ -1119,16 +1069,6 @@ impl App {
                     self.after(Tick::Agents, self.pause());
                 }
             }
-            Tick::Update => {
-                if self.st.cfg.general.updates {
-                    if !self.st.update.busy() {
-                        crate::update::look(&self.link);
-                    }
-                    self.after(Tick::Update, LOOK);
-                }
-            }
-            Tick::Clean if self.st.update.busy() => {}
-            Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Reread => self.reread(),
             Tick::Restyle => self.restyle(),
@@ -1245,9 +1185,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
-                    self.later(t, 8000);
-                }
+                self.later(Tick::Calendars, 8000);
                 let _ = self.to.net.send(net::Cmd::Refresh);
                 self.device_came(3000);
                 self.power();
@@ -1556,7 +1494,6 @@ impl App {
         st.silent = t.as_ref().filter(|t| !t.playing).map(|_| st.silent.unwrap_or_else(Instant::now));
         st.track = t;
         self.dirty |= topic::MEDIA;
-        self.lyrics();
         if self.st.track.is_none() && self.panel() == Some(&What::Player) {
             self.close(false);
         }
@@ -1578,19 +1515,6 @@ impl App {
                     self.cancel(Tick::Song);
                     self.track(t);
                 }
-            }
-            Msg::Songs(key, found) => {
-                if found.is_some() {
-                    self.songs.insert(key, found);
-                } else {
-                    self.songs.remove(&key);
-                    if self.st.music().is_some_and(|t| song_key(t) == key) {
-                        // Not at once, or a server in trouble would hear from us all the time.
-                        self.wish = key;
-                        self.later(Tick::Lyrics, 60_000);
-                    }
-                }
-                self.lyrics();
             }
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
@@ -1845,36 +1769,10 @@ impl App {
                 self.dirty |= topic::LISTS;
             }
             Msg::Words(found) => self.words(found),
-            Msg::Weather(turn, _) if !jobs::WEATHER.counts(turn) => {}
-            Msg::Towns(turn, _) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
-            Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
-            Msg::Weather(_, w) => match w {
-                Some(w) => {
-                    st.weather = Some(w);
-                    self.dirty |= topic::WEATHER;
-                }
-                // Perhaps there is no network yet.
-                None => self.later(Tick::Weather, 60_000),
-            },
-            Msg::Here(_, Some((lat, lon))) => {
-                let town = smooth_core::feeds::Town { name: tr("Where I am").into(), region: String::new(), lat, lon };
-                self.set(|c| c.weather.town = Some(town));
-            }
-            Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Allow location access for desktop apps")),
-            Msg::Towns(_, v) => {
-                st.towns = v;
-                self.dirty |= topic::VIEW;
-            }
             Msg::Events(_, v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
-            }
-            Msg::Github(_, v) => {
-                if st.github != v {
-                    st.github = v;
-                    self.dirty |= topic::GITHUB;
-                }
             }
             Msg::Limits(accounts, found) => {
                 if st.found.codex_since != found.codex_since {
@@ -1889,25 +1787,6 @@ impl App {
             }
             // Not at once, as many write in pieces.
             Msg::MoreLimits => self.after(Tick::Limits, 1000),
-            Msg::Release(a) => self.newest(a),
-            Msg::Fetched(v) => {
-                if st.update.busy() {
-                    st.update.stage = Stage::Fetching(v);
-                    self.dirty |= topic::UPDATE;
-                }
-            }
-            Msg::Updated(Ok(())) => {
-                st.update.stage = Stage::Ready;
-                self.dirty |= topic::UPDATE;
-                self.quit();
-            }
-            Msg::Updated(Err(e)) => {
-                if self.panel() != Some(&What::Update) {
-                    self.say(tr("That did not work"), &e);
-                }
-                self.st.update.stage = Stage::Failed(e);
-                self.dirty |= topic::UPDATE;
-            }
             Msg::Agents(by, now, files) => {
                 if st.cfg.alerts.of(by) != Agents::Off {
                     self.agents[by as usize].files = files;
@@ -2142,39 +2021,6 @@ impl App {
         self.look_around();
     }
 
-    /// The words that go with what is playing, as far as they are known. Who skips through a list wants none of them, so
-    /// nobody is asked before a song has played for a moment.
-    fn lyrics(&mut self) {
-        let song = self.st.music().filter(|t| self.st.cfg.pill.lyrics && t.duration > 0.0);
-        let found = song.and_then(|t| Some((self.songs.get(&song_key(t))?, t.duration)));
-        let lines = found.and_then(|(all, length)| Some(lyrics::pick(all.as_ref()?, length).map_or_else(|| [].into(), |s| s.lines.clone())));
-        let wish = song.filter(|t| found.is_none() && t.playing && !self.run.hands_off).map(song_key).unwrap_or_default();
-        if wish != self.wish {
-            self.cancel(Tick::Lyrics);
-            if !wish.is_empty() {
-                self.after(Tick::Lyrics, 1200);
-            }
-            self.wish = wish;
-        }
-        if lines != self.st.lyrics {
-            self.st.lyrics = lines;
-            self.dirty |= topic::MEDIA;
-        }
-    }
-    /// Once for each song.
-    fn ask_lyrics(&mut self) {
-        let key = std::mem::take(&mut self.wish);
-        let Some(t) = self.st.music().filter(|t| song_key(t) == key) else { return };
-        let url = lyrics::address(&t.title, &t.artist, t.duration);
-        if self.songs.len() > 200 {
-            self.songs.clear();
-        }
-        self.songs.insert(key.clone(), if url.is_some() { None } else { Some(vec![]) });
-        if let Some(url) = url {
-            jobs::songs(&self.link, key, url);
-        }
-        self.lyrics();
-    }
     /// Whether a panel with the music card is open.
     pub fn music_card(&self) -> bool {
         matches!(self.panel(), Some(What::Home | What::Player))
@@ -2823,7 +2669,6 @@ impl App {
                     _ => {}
                 }
             }
-            What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
@@ -2838,7 +2683,7 @@ impl App {
             What::Settings(_) => {
                 self.st.drafts.remove(&Field::Find);
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Words, &c.pill.words), (Field::Engine, &c.search.own)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -3337,9 +3182,7 @@ impl App {
             (t.note.app, t.note.aumid, t.to) = (by.name().into(), app, To::Thread(a.id));
         }
     }
-    // New versions.
-
-    /// The first moments of this copy. If it is an update, or one that had to be taken back, that is worth a word.
+    /// The first moments of this copy: a timer goes on, and Windows learns which version it is.
     fn arrived(&mut self) {
         let kept = file("timer.json");
         if kept.exists() {
@@ -3355,71 +3198,7 @@ impl App {
                 let _ = std::fs::remove_file(kept);
             }
         }
-        let was = self.memory.clone();
-        let own = Version::own();
-        let news = self.memory.begin(own);
-        if self.memory != was {
-            crate::install::refresh();
-            let _ = store::save(&crate::update::memory_file(), &self.memory);
-        }
-        // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
-        // By then the old copy has seen that this one is well.
-        self.after(Tick::Clean, 40_000);
-        let own = own.to_string();
-        match news {
-            Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
-            None => {}
-        }
-    }
-    /// A word about a version; a click on it shows more.
-    fn say_update(&mut self, title: &str, body: &str) {
-        self.say(title, body);
-        if let Some(t) = &mut self.st.toast {
-            t.to = To::Update;
-            t.until += Duration::from_secs(6);
-        }
-    }
-    pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
-            self.st.update.stage = Stage::Looking;
-            self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
-        }
-        if self.st.cfg.general.updates {
-            // The only start there is when this was switched on after the program had started.
-            self.later(Tick::Update, LOOK);
-        }
-    }
-    fn newest(&mut self, a: Answer) {
-        let u = &mut self.st.update;
-        if u.busy() {
-            return;
-        }
-        let asked = u.stage == Stage::Looking;
-        u.stage = Stage::Rest;
-        match a {
-            Answer::Newest(r) => (u.release, u.looked) = (Some(r), Some(util::local_now())),
-            Answer::Nothing => u.looked = Some(util::local_now()),
-            Answer::Silence => {
-                if asked {
-                    u.stage = Stage::Failed(tr("GitHub does not answer").into());
-                }
-                self.later(Tick::Update, 30 * 60_000);
-            }
-        }
-        self.dirty |= topic::UPDATE;
-        // Told once for each version, and not while somebody wants quiet. A later look tells it then.
-        let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
-        let looking = asked || matches!(self.panel(), Some(What::Update));
-        if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
-            let _ = store::save(&crate::update::memory_file(), &self.memory);
-            if looking {
-                return;
-            }
-            self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
-        }
+        crate::install::refresh();
     }
     /// Written down at once, so that it goes on after an update, a restart of Windows or a crash.
     pub fn timer_changed(&mut self) {
@@ -3540,21 +3319,7 @@ impl App {
                 os::downloads::watch(self.link.post(Msg::Downloaded));
             }
         }
-        if was.pill != now.pill {
-            self.lyrics();
-        }
         self.st.stash.most = Some(now.feeds.remember);
-        if was.weather.town != now.weather.town {
-            self.st.weather = None;
-            self.st.towns.clear();
-            // What is still on its way is about the town before.
-            jobs::WEATHER.next();
-            jobs::TOWNS.next();
-            self.later(Tick::Weather, 0);
-        }
-        if was.weather.air != now.weather.air {
-            self.later(Tick::Weather, 0);
-        }
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();
             jobs::CALENDARS.next();
@@ -3587,14 +3352,6 @@ impl App {
         if was.ai != now.ai {
             self.watch_sources();
             self.after(Tick::Limits, 0);
-        }
-        if now.general.updates && !was.general.updates {
-            self.look_for_update();
-        }
-        if was.feeds.github != now.feeds.github {
-            self.st.github.clear();
-            jobs::GITHUB.next();
-            self.later(Tick::Github, 0);
         }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent {
             self.windows();
