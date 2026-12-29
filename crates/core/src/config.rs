@@ -1510,6 +1510,15 @@ impl Config {
             tools: section(&t, "tools"),
             sound: section(&t, "sound"),
         };
+        // This fork had one row for both ends of the bar before the original had three: what came before the pill stood on the
+        // left, and what came after it on the right.
+        let old = t.get("bar").filter(|b| b.get("right").is_none()).and_then(|b| b.get("sides")?.as_bool());
+        if let Some(at) = c.bar.order.iter().position(|i| *i == Island::Pill).filter(|_| old == Some(true)) {
+            c.bar.right = c.bar.order.split_off(at + 1);
+            c.bar.left = std::mem::replace(&mut c.bar.order, vec![Island::Pill]);
+            c.bar.left.pop();
+            c.search.start_at = StartAt::Button;
+        }
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
             c.bar.put(Island::ShowDesktop, Some(Zone::Right));
@@ -1906,6 +1915,45 @@ mod tests {
         assert_eq!(c.order, [Pill, Disk, Apps]);
         let all = Config { bar: c, ..Default::default() };
         assert_eq!(Config::parse(&toml::to_string_pretty(&all).unwrap()), all);
+    }
+    #[test]
+    fn settings_of_this_fork_from_before_are_understood() {
+        use Island::*;
+        let old = r#"
+            [general]
+            size = "normal"
+            week_starts_monday = true
+            [bar]
+            sides = true
+            order = ["apps", "launcher", "pill", "cpu", "output", "input", "tray", "status", "show-desktop"]
+            magnify = false
+            pins = ["Chrome"]
+            tray_pins = ["app:chat:1", "app:mouse:1662833981"]
+            [[bar.launchers]]
+            apps = ["Mail", 'C:\Tools\send.exe']
+            distance = 48.0
+            [search]
+            web = true
+            [weather]
+            units = "celsius"
+            [[sound.outputs]]
+            id = "{0.0.0}"
+            name = "Desk"
+            icon = "soundbar"
+            [[sound.inputs]]
+            id = "{0.0.1}"
+            name = "Head"
+            icon = "headset"
+        "#;
+        let c = Config::parse(old);
+        assert_eq!((&c.bar.left[..], &c.bar.order[..], &c.bar.right[..]), (&[Apps, Launcher][..], &[Pill][..], &[Cpu, Output, Input, Tray, Status, ShowDesktop][..]));
+        assert_eq!((c.bar.launcher(0).apps.len(), c.bar.apart(Launcher), c.bar.magnify, c.look.shadows), (2, 48.0, false, 0.0));
+        assert_eq!((c.sound.outputs[0].icon, c.sound.inputs[0].icon), (SoundIcon::Soundbar, MicIcon::Headset));
+        assert_eq!((c.search.online, c.search.start_at, c.general.week, c.general.size), (true, StartAt::Button, Week::Monday, 100.0));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c, "only once");
+        // In the middle it was as in the original.
+        let c = Config::parse("[bar]\nsides = false\norder = ['cpu', 'status', 'pill', 'apps', 'launcher', 'show-desktop']");
+        assert_eq!((&c.bar.order[..], &c.bar.right[..]), (&[Cpu, Status, Pill, Apps, Launcher][..], &[ShowDesktop][..]));
     }
     #[test]
     fn the_button_for_the_desktop_keeps_its_corner() {
