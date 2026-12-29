@@ -1421,7 +1421,9 @@ impl App {
         // It was pressed, so at least it has to come back.
         let p = if self.st.cfg.bar.hop { p } else { Poke::Up };
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
-            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
+            for i in [Island::Apps].into_iter().chain(Island::LAUNCHERS) {
+                let _ = s.with(&self.st, self.motion, Slot::Bar(i), |cx, s| s.page.poke(cx, id, p));
+            }
         }
     }
     /// The icon hops until the app has a new window, or it takes too long.
@@ -1433,7 +1435,8 @@ impl App {
         self.later(Tick::Hop, 0);
     }
     fn open_windows(&self, id: &str) -> usize {
-        self.st.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.windows.len())
+        // Not from the tasks: an app in a launcher is none of them.
+        self.st.wins.iter().filter(|w| !self.st.away.contains(&w.hwnd) && self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).count()
     }
     fn hop(&mut self) {
         let mut list = std::mem::take(&mut self.starting);
@@ -2255,13 +2258,15 @@ impl App {
             smooth_core::tasks::pins_first(&mut st.order, &pins);
             self.pins_were.clone_from(&pins);
         }
-        let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        // What is in a launcher has its place there.
+        let hidden: Vec<String> = st.cfg.bar.hidden_apps.iter().chain(st.cfg.bar.launched()).cloned().collect();
+        let mut tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &hidden);
         if st.cfg.bar.recent > 0 {
             for t in smooth_core::tasks::opened(&tasks, &st.tasks) {
                 st.closed.retain(|c| *c != t.id);
                 st.closed.insert(0, t.id.clone());
             }
-            let known = |id: &&str| st.apps.iter().any(|a| a.id == **id) && !st.cfg.bar.hidden_apps.iter().any(|h| h == *id);
+            let known = |id: &&str| st.apps.iter().any(|a| a.id == **id) && !hidden.iter().any(|h| h == *id);
             let lately = st.closed.iter().map(String::as_str).chain(st.screen.lately()).filter(known);
             tasks.extend(smooth_core::tasks::recent(&tasks, lately, st.cfg.bar.recent.into()));
         }
@@ -2780,13 +2785,13 @@ impl App {
         self.clear_tray_menu();
         // What was asked for another menu does not belong into this one.
         jobs::DOCUMENTS.next();
-        if let What::Menu(Menu::App(id) | Menu::One(id, _)) = &what {
+        if let What::Menu(Menu::App(id) | Menu::One(id, _) | Menu::Launcher(_, id)) = &what {
             self.st.jumps = if self.st.cfg.bar.jumps { smooth_platform::jumps::read(id) } else { vec![] };
             if self.st.cfg.bar.jumps && !has_recent(&self.st.jumps) && self.st.app(id).is_some() && smooth_platform::apps::opens_files(id) {
                 jobs::documents(&self.link, id.clone());
             }
         }
-        if let What::Menu(Menu::App(id) | Menu::One(id, _)) = &what {
+        if let What::Menu(Menu::App(id) | Menu::One(id, _) | Menu::Launcher(_, id)) = &what {
             self.st.in_tray = self.windows_behind(id).is_empty() && self.icon_behind(id).is_some();
         }
         if what == What::Menu(Menu::Fonts) {
@@ -3353,7 +3358,7 @@ impl App {
             self.watch_sources();
             self.after(Tick::Limits, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent {
+        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent || was.bar.launched().ne(now.bar.launched()) {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {

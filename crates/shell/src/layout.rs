@@ -70,7 +70,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What only is to be
         // clicked goes after all that is to be read.
-        let rank = |i: Island| (!matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
+        // The apps of a launcher are nowhere else, so it stays the longest.
+        let rank = |i: Island| (i.launcher().is_none(), !matches!(i, Island::Tray | Island::Desktops | Island::ShowDesktop), from_pill(i));
         // Keep the island showing an open panel even if its button would no longer fit.
         let Some(out) = items.iter().map(|i| i.kind).filter(|i| !i.fixed() && Some(*i) != owner).max_by_key(|i| rank(*i)) else { break };
         items.retain(|i| i.kind != out);
@@ -78,8 +79,20 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = long(*ctx, Island::Apps);
     }
+    // Launchers keep their distance as far as there is room for it. It is part of them until all have their places.
+    let (used, wanted) = items.iter().fold((margin * 2.0 - GAP, 0.0), |a, i| (a.0 + i.w + GAP, a.1 + bar.apart(i.kind)));
+    let share = if wanted > 0.0 { ((width - used) / wanted).clamp(0.0, 1.0) } else { 0.0 };
+    let space = |i: Island| (bar.apart(i) * share).floor();
+    items.iter_mut().for_each(|i| i.w += space(i.kind));
     let [left, middle, right] = Bar::ZONES.map(|z| items.iter().filter(|i| bar.zone(i.kind) == Some(z)).copied().collect::<Vec<_>>());
     let mut placed = rows([&left, &middle, &right], width, GAP, margin);
+    for p in &mut placed {
+        let s = space(p.kind);
+        p.w -= s;
+        if bar.zone(p.kind) != Some(Zone::Right) {
+            p.x += s;
+        }
+    }
     if let Some((i, s)) = grown {
         // A panel stays over its island. At an end of the bar it opens towards the middle, and next to the pill away from that.
         let hold = match bar.zone(i) {
@@ -729,6 +742,44 @@ mod tests {
         st.cfg.bar.order = Island::ALL.to_vec();
         let lost = no_room(&st, &sh, screen(800.0, 600.0).0);
         assert!(lost.contains(&Island::Github) && lost.iter().all(|i| !i.fixed() && *i != Island::Tray), "{lost:?}");
+    }
+    #[test]
+    fn launchers_keep_their_distance() {
+        let sh = shared();
+        for (n, at) in smooth_core::config::Layout::ALL.iter().enumerate() {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.arrange(*at);
+            for id in ["a", "b"] {
+                st.cfg.bar.launch_from(0, id);
+            }
+            st.cfg.bar.launch_from(1, "c");
+            (st.cfg.bar.launcher_mut(0).distance, st.cfg.bar.launcher_mut(1).distance) = (100.0, 0.0);
+            for rtl in [false, true] {
+                st.rtl = rtl;
+                let v = islands(&st, &sh, &mut ctx, None);
+                let of = |i: Island| v.iter().find(|x| x.0 == i).map(|x| if rtl { x.1.mirror(ctx.w) } else { x.1 }).unwrap();
+                assert!((of(Island::Launcher).x - of(Island::Apps).right() - GAP - 100.0).abs() < 0.01, "{n}: {v:?}");
+                assert!((of(Island::Launcher2).x - of(Island::Launcher).right() - GAP).abs() < 0.01, "{n}: {v:?}");
+                let wide = of(Island::Launcher).w;
+                assert_eq!(wide, bar::size(&st, &sh, ctx, Island::Launcher).0);
+                // A panel next to it does not bring the space back into the island.
+                let open = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 500.0))));
+                assert!(open.iter().filter(|x| x.0 == Island::Launcher).all(|x| x.1.w == wide));
+            }
+        }
+        // On the right the space is towards the corner.
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.arrange(smooth_core::config::Layout::Windows);
+        st.cfg.bar.right = vec![Island::Launcher, Island::Status];
+        st.cfg.bar.launcher_mut(0).distance = 60.0;
+        let v = islands(&st, &sh, &mut ctx, None);
+        assert_eq!(v[3].1.x - v[2].1.right(), GAP + 60.0);
+        // Where there is no room it gives in before anything else has to go.
+        st.cfg.bar.launcher_mut(0).distance = 600.0;
+        let (mut ctx, _) = screen(700.0, 600.0);
+        let v = islands(&st, &sh, &mut ctx, None);
+        assert_eq!(v.len(), 4);
+        assert!(v.windows(2).all(|p| p[0].1.right() + GAP <= p[1].1.x + 0.01) && v[3].1.right() <= 700.0 - MARGIN + 0.01, "{v:?}");
     }
     #[test]
     fn the_bar_keeps_its_distance() {

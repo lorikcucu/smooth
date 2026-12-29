@@ -110,7 +110,10 @@ fn app_actions(st: &State, id: &str, app: Option<&App>) -> [Vec<(char, &'static 
     // One that is hidden from the bar is not there, pinned or not.
     let bar = pinned && !st.cfg.bar.hidden_apps.iter().any(|h| h == id);
     v.push(if start { (g::UNPIN, tr("Unpin from Start"), Act::StartPin(id.into(), false)) } else { (g::PIN, tr("Pin to Start"), Act::StartPin(id.into(), true)) });
-    v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
+    // One in a launcher has its place on the bar already.
+    if !st.cfg.bar.launched().any(|l| l == id) {
+        v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
+    }
     let gone = match app.map_or(&Remove::No, |a| &a.remove) {
         Remove::No => vec![],
         // Steam asks by itself, and the list of Windows has a button of its own.
@@ -170,7 +173,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     for a in &st.apps {
         if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
-            let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
+            let known = (st.tasks.iter().any(|t| t.id == a.id) || st.cfg.bar.launched().any(|l| *l == a.id)) as i32 * 25;
             v.push(app_hit(st, a, s + known + habit(&a.id)));
         }
     }

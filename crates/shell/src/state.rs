@@ -72,6 +72,8 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    /// An app in one of the launchers.
+    Launcher(Island, String),
     /// An app with an icon for each window, and this one.
     One(String, isize),
     StartApp(String),
@@ -134,6 +136,7 @@ pub enum Page {
     Islands,
     /// Their icons on the bar, their windows and the switching between them.
     Apps,
+    Launcher,
     Home,
     Quick,
     Search,
@@ -145,8 +148,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 14] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 15] =
+        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Launcher, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -196,6 +199,8 @@ pub enum Slide {
     Recent,
     Distance,
     Size,
+    /// How far a launcher stays away.
+    Launcher(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1170,6 +1175,11 @@ impl State {
             all
         }
     }
+    /// The apps of a launcher, open or not.
+    pub fn launched_on(&self, n: usize, monitor: isize) -> Vec<Task> {
+        let of = |id: &String| Task { id: id.clone(), windows: self.windows_on(id, monitor).iter().map(|w| w.hwnd).collect(), pinned: true };
+        self.cfg.bar.launcher(n).apps.iter().map(of).collect()
+    }
     /// The window that a button stands for, if each has its own.
     pub fn one(&self, t: &Task) -> Option<&os::wins::Win> {
         let w = t.windows.first().filter(|_| self.cfg.bar.several == Several::Apart)?;
@@ -1403,7 +1413,8 @@ impl State {
     }
     /// Does any of those on the bar there, or one that only has an icon in the notification area?
     pub fn alerts(&self, monitor: isize) -> bool {
-        !self.blinking.is_empty() || self.tasks_on(monitor).iter().any(|t| self.alert(t))
+        let launched = self.islands_on(monitor).filter_map(|i| i.launcher()).flat_map(|n| self.launched_on(n, monitor));
+        !self.blinking.is_empty() || self.tasks_on(monitor).into_iter().chain(launched).any(|t| self.alert(&t))
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {

@@ -263,7 +263,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Launcher | Island::Launcher2 | Island::Launcher3 => None,
     }
 }
 
@@ -628,7 +628,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     match i {
         Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
         Island::Pill => return pill(f, st, ctx),
-        Island::Apps => return apps(f, st, ctx),
+        i if i.apps() => return apps(f, st, ctx, i),
         Island::Tray => return tray(f, st, ctx),
         Island::Desktops => return desks(f, st),
         // Nothing on it: the glass is all there is to see.
@@ -1009,6 +1009,11 @@ pub fn button(st: &State, t: &smooth_core::tasks::Task) -> AppButton {
     }
 }
 
+/// In a launcher an app has one button, however many windows it has.
+fn launch_button(i: Island, st: &State, t: &smooth_core::tasks::Task) -> AppButton {
+    AppButton { name: st.app_name(&t.id), act: Act::App(t.id.clone()), key: t.id.clone(), menu: Act::Open(What::Menu(Menu::Launcher(i, t.id.clone()))) }
+}
+
 /// How wide the title next to an icon is, and all of them together. They share what the icons leave of a good part of the
 /// screen, and go when that is too little to read.
 pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -1025,15 +1030,24 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
     }
 }
 
-fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+/// The apps that are open or pinned, or those of one launcher.
+fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
     let (c, edge) = (f.c, edge(st));
     let icon = st.cfg.bar.icon_size;
-    let title = titles(st, ctx).0;
+    let own = of.launcher();
+    let title = if own.is_some() { 0.0 } else { titles(st, ctx).0 };
     f.gap(5.0);
-    let tasks = st.tasks_on(ctx.monitor);
+    let tasks = own.map_or_else(|| st.tasks_on(ctx.monitor), |n| st.launched_on(n, ctx.monitor));
+    if own.is_some() && tasks.is_empty() {
+        f.add(SLOT, |ui, r| {
+            ui.p.icon(g::ADD, r, 14.0, c.dim);
+            let s = ui.spot(cell(r, edge, 36.0, 32.0), tr("Launcher"), 11.0, Act::Open(What::Settings(Page::Launcher)));
+            s.tip = Some(tr("Right-click an app to add it here").into());
+        });
+    }
     // Without the button there has to be another way to Start, and something else on the island.
     let start = st.cfg.bar.start_button;
-    if start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
+    if own.is_none() && (start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty()) {
         f.add(SLOT, |ui, r| {
             let a = cell(r, edge, 36.0, 32.0);
             let draw = match start {
@@ -1047,12 +1061,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.pic = Some(START.into());
         });
     }
-    let n = tasks.len().min(ctx.apps);
+    let n = if own.is_some() { tasks.len() } else { tasks.len().min(ctx.apps) };
     for (i, t) in tasks[..n].iter().enumerate() {
         let title = if t.windows.is_empty() { 0.0 } else { title };
         f.add(SLOT + title, |ui, all| {
             let r = rect(all.x, all.y, all.w - title, all.h);
-            let AppButton { name, act, menu, key } = button(st, t);
+            let AppButton { name, act, menu, key } = if own.is_some() { launch_button(of, st, t) } else { button(st, t) };
             let on = t.windows.contains(&st.active);
             let recent = |t: &smooth_core::tasks::Task| t.windows.is_empty() && !t.pinned;
             if recent(t) && (i == 0 || !recent(&tasks[i - 1])) {
@@ -1083,7 +1097,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
-            ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
+            ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: own.is_none() });
             if alert {
                 ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
             }
@@ -1127,7 +1141,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
-    if st.cfg.bar.recycle_bin {
+    if st.cfg.bar.recycle_bin && own.is_none() {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::DELETE, r, 18.0, c.dim);
             let s = ui.spot(cell(r, edge, 38.0, 34.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
@@ -1884,6 +1898,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_launcher_knows_what_is_open() {
+        use super::*;
+        use smooth_platform::{util::SystemLook, wins::Win};
+        let mut st = State::new(Default::default(), SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        for id in ["front", "back", "closed"] {
+            st.cfg.bar.launch_from(0, id);
+        }
+        for (hwnd, id) in [(1, "front"), (2, "back"), (3, "back")] {
+            st.wins.push(Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+            st.owner.insert(hwnd, id.into());
+        }
+        st.active = 1;
+        for several in Several::ALL {
+            st.cfg.bar.several = *several;
+            assert_eq!(st.launched_on(0, 1).iter().map(|t| t.windows.len()).collect::<Vec<_>>(), [1, 2, 0]);
+            // A click does the same as one on the apps next to it, and there is one button for each.
+            let acts: Vec<_> = st.launched_on(0, 1).iter().map(|t| launch_button(Island::Launcher, &st, t)).collect();
+            assert!(acts.iter().all(|b| matches!(&b.act, Act::App(id) if *id == b.key)));
+        }
+        // Hiding an app from the other apps does not make it look closed here.
+        st.cfg.bar.hidden_apps = vec!["back".into()];
+        assert_eq!(st.launched_on(0, 1)[1].windows.len(), 2);
+        assert!(!st.alerts(1));
+        st.attention.insert(2);
+        assert!(st.alerts(1), "one in a launcher can want something too");
+    }
     #[test]
     fn the_island_says_only_what_it_shows() {
         use super::*;

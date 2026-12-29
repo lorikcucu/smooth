@@ -227,6 +227,9 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    Launcher,
+    Launcher2,
+    Launcher3,
 }
 
 impl Island {
@@ -246,7 +249,20 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Launcher,
+        Island::Launcher2,
+        Island::Launcher3,
     ];
+    /// Tiles with apps of the user's choice, which are not among the others then.
+    pub const LAUNCHERS: [Island; 3] = [Island::Launcher, Island::Launcher2, Island::Launcher3];
+    /// Which of them it is, if it is one.
+    pub fn launcher(self) -> Option<usize> {
+        Self::LAUNCHERS.iter().position(|i| *i == self)
+    }
+    /// Whether what is on it are apps, each with a button.
+    pub fn apps(self) -> bool {
+        self == Island::Apps || self.launcher().is_some()
+    }
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
         matches!(self, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network)
@@ -558,6 +574,24 @@ pub struct Bar {
     pub tray_hidden: Vec<String>,
     /// An arrow next to the pinned ones opens the others, instead of the quick settings.
     pub tray_arrow: bool,
+    pub launchers: Vec<Launcher>,
+}
+
+/// The apps of one launcher.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Launcher {
+    pub apps: Vec<String>,
+    /// Free space between it and its neighbour on the side of the screen's edge, on top of the usual gap.
+    pub distance: f32,
+}
+impl Launcher {
+    pub const FARTHEST: f32 = 600.0;
+}
+impl Default for Launcher {
+    fn default() -> Self {
+        Self { apps: vec![], distance: 24.0 }
+    }
 }
 
 /// Where a screen differs from the others. What is not said here follows the settings for all of them.
@@ -654,7 +688,40 @@ impl Bar {
         }
         let Some(z) = to else { return };
         let row = self.row_mut(z);
+        // A launcher begins behind the apps and the launchers before it.
+        let behind = |o: &Island| *o == Island::Apps || o.launcher().is_some_and(|n| Some(n) < i.launcher());
+        if let Some(at) = row.iter().rposition(behind).filter(|_| i.launcher().is_some()) {
+            return row.insert(at + 1, i);
+        }
         row.insert(if z == Zone::Right && i != Island::ShowDesktop { 0 } else { row.len() }, i);
+    }
+    pub fn launcher(&self, n: usize) -> &Launcher {
+        static NONE: Launcher = Launcher { apps: vec![], distance: 24.0 };
+        self.launchers.get(n).unwrap_or(&NONE)
+    }
+    pub fn launcher_mut(&mut self, n: usize) -> &mut Launcher {
+        if self.launchers.len() <= n {
+            self.launchers.resize_with(n + 1, Launcher::default);
+        }
+        &mut self.launchers[n]
+    }
+    /// The apps in the launchers that are on the bar. The other apps leave them out.
+    pub fn launched(&self) -> impl Iterator<Item = &String> {
+        Island::LAUNCHERS.iter().enumerate().filter(|(_, i)| self.zone(**i).is_some()).flat_map(|(n, _)| &self.launcher(n).apps)
+    }
+    /// Put an app into a launcher, which comes to the bar if it is not there yet.
+    pub fn launch_from(&mut self, n: usize, id: &str) {
+        let l = self.launcher_mut(n);
+        if !l.apps.iter().any(|a| a == id) {
+            l.apps.push(id.into());
+        }
+        if self.zone(Island::LAUNCHERS[n]).is_none() {
+            self.put(Island::LAUNCHERS[n], self.zone(Island::Apps));
+        }
+    }
+    /// How far an island wants to stay away from its neighbour.
+    pub fn apart(&self, i: Island) -> f32 {
+        i.launcher().map_or(0.0, |n| self.launcher(n).distance)
     }
     /// Move an island into a row, behind another one there, or to its beginning.
     pub fn move_to(&mut self, i: Island, to: Zone, after: Option<Island>) {
@@ -680,21 +747,25 @@ impl Bar {
         }
         use Island::*;
         let is = |i: &Island| self.zone(*i).is_some();
-        let widgets = || self.islands().filter(|i| !i.fixed() && !matches!(i, Tray | ShowDesktop));
+        let widgets = || self.islands().filter(|i| !i.fixed() && !matches!(i, Tray | ShowDesktop) && i.launcher().is_none());
+        let launchers = || self.islands().filter(|i| i.launcher().is_some());
         let status = [Tray, Status].into_iter().filter(is);
         (self.left, self.order, self.right) = match to {
             Layout::Middle => {
                 // As at the beginning: the limits come after the apps, all the others before the clock.
-                let row = widgets().filter(|i| *i != Ai).chain(status).chain([Pill, Apps]).chain(widgets().filter(|i| *i == Ai));
+                let row = widgets().filter(|i| *i != Ai).chain(status).chain([Pill, Apps]).chain(launchers()).chain(widgets().filter(|i| *i == Ai));
                 (vec![], row.collect(), [ShowDesktop].into_iter().filter(is).collect())
             }
-            Layout::Windows => (vec![Apps], vec![Pill], widgets().chain(status).chain([ShowDesktop]).collect()),
+            Layout::Windows => ([Apps].into_iter().chain(launchers()).collect(), vec![Pill], widgets().chain(status).chain([ShowDesktop]).collect()),
         };
     }
     /// The islands of the beginning in their places. What was pinned to the bar stays pinned.
     pub fn reset_layout(&mut self) {
         let new = Bar::default();
+        let launchers: Vec<_> = self.islands().filter(|i| i.launcher().is_some()).collect();
         (self.left, self.order, self.right) = (new.left, new.order, new.right);
+        // What is in them is nowhere else.
+        launchers.into_iter().for_each(|i| self.put(i, self.zone(Island::Apps)));
         self.place_tray();
         for s in self.screens.values_mut() {
             s.without.clear();
@@ -767,6 +838,10 @@ impl Bar {
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 6.0 };
         self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
         self.recent = self.recent.min(Bar::RECENT_MAX);
+        self.launchers.truncate(Island::LAUNCHERS.len());
+        for l in &mut self.launchers {
+            l.distance = if l.distance.is_finite() { l.distance.clamp(0.0, Launcher::FARTHEST) } else { 0.0 };
+        }
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
     }
 }
@@ -1184,6 +1259,7 @@ impl Default for Bar {
             by_tray: vec![],
             tray_hidden: vec![],
             tray_arrow: false,
+            launchers: vec![],
         }
     }
 }
@@ -1481,6 +1557,10 @@ impl Config {
         }
         let mut c = Config::parse(&t.to_string());
         if keys.contains(&"bar.order") {
+            // Launchers that were there, as their apps are nowhere else.
+            for i in self.bar.islands().filter(|i| i.launcher().is_some() && c.bar.zone(*i).is_none()).collect::<Vec<_>>() {
+                c.bar.put(i, c.bar.zone(Island::Apps));
+            }
             // What is pinned stays, and has to be somewhere.
             c.bar.place_tray();
         }
@@ -1786,6 +1866,31 @@ mod tests {
         let old = Config::parse("[bar]\norder = ['show-desktop', 'status', 'pill', 'apps']").bar;
         assert_eq!((old.order[0], old.right.len()), (ShowDesktop, 0));
         assert_eq!(Config::parse("[bar]\nright = []\norder = ['status', 'pill', 'apps', 'show-desktop']").bar.order[3], ShowDesktop);
+    }
+    #[test]
+    fn launchers_stand_behind_the_apps() {
+        use Island::*;
+        let mut c = Config::classic();
+        c.bar.launch_from(1, "mail");
+        c.bar.launch_from(0, "notes");
+        c.bar.launch_from(0, "notes");
+        c.bar.launcher_mut(0).distance = 80.0;
+        assert_eq!((&c.bar.left[..], c.bar.apart(Launcher), c.bar.apart(Apps)), (&[Apps, Launcher, Launcher2][..], 80.0, 0.0));
+        assert_eq!((c.bar.launcher(0).apps.len(), c.bar.launcher(2).apps.len()), (1, 0));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        assert_eq!(c.bar.launched().collect::<Vec<_>>(), ["notes", "mail"]);
+        // They go with the apps, and nothing brings their apps back among the others by accident.
+        c.bar.arrange(Layout::Middle);
+        assert_eq!(c.bar.order[c.bar.order.len() - 4..], [Apps, Launcher, Launcher2, Ai]);
+        c.bar.arrange(Layout::Windows);
+        assert_eq!(c.bar.left, [Apps, Launcher, Launcher2]);
+        let c = c.reset(&["bar.order", "bar.left", "bar.right"]);
+        assert_eq!(c.bar.launched().count(), 2);
+        // One that is not on the bar gives its apps back.
+        let mut b = c.bar;
+        b.put(Launcher2, None);
+        assert_eq!(b.launched().collect::<Vec<_>>(), ["notes"]);
+        assert_eq!(Config::parse("[[bar.launchers]]\ndistance = 9000.0\n").bar.apart(Launcher), 600.0);
     }
     #[test]
     fn a_ready_made_layout_moves_what_is_there() {

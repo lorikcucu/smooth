@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine};
+use smooth_core::config::{AtRest, Bar, Calendar, Config, DateShows, Detail, Engine, Island};
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -43,6 +43,28 @@ pub fn ending(st: &State, p: &Process) -> String {
 /// What can be done with a program from a list of the hungriest: nothing with most of what belongs to Windows.
 pub fn program(p: &Process) -> Option<Act> {
     p.exe.contains('\\').then(|| Act::Open(What::Menu(Menu::Program(p.clone()))))
+}
+/// Into which launchers an app can go: those on the bar, or a first one.
+fn launchers(st: &State, id: &str) -> Vec<Option<Item>> {
+    let bar = &st.cfg.bar;
+    let shown = |n: &usize| bar.zone(Island::LAUNCHERS[*n]).is_some();
+    let mut on: Vec<usize> = (0..Island::LAUNCHERS.len()).filter(shown).collect();
+    if on.is_empty() {
+        on.push(0);
+    }
+    let many = on.len() > 1;
+    on.retain(|n| !shown(n) || !bar.launcher(*n).apps.iter().any(|a| a == id));
+    let line = |n: usize| {
+        let id = id.to_string();
+        let label = if many { format!("{} {}", tr("Add to launcher"), n + 1) } else { tr("Add to launcher").into() };
+        Some(Item { glyph: g::ADD, label, act: Act::Set(std::rc::Rc::new(move |c: &mut Config| c.bar.launch_from(n, &id))), bad: false })
+    };
+    on.into_iter().map(line).collect()
+}
+/// Take an app out of a launcher.
+pub fn remove(from: Island, id: &str) -> Act {
+    let (n, id) = (from.launcher().unwrap_or(0), id.to_string());
+    Act::Set(std::rc::Rc::new(move |c: &mut Config| c.bar.launcher_mut(n).apps.retain(|a| *a != id)))
 }
 fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
@@ -86,6 +108,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.extend(launchers(st, id));
             v.push(i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())));
             if st.cfg.bar.icons.contains_key(id) {
                 v.push(i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())));
@@ -99,6 +122,14 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 }
                 // Last, where Windows has it.
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
+            }
+            v
+        }
+        Menu::Launcher(from, id) => {
+            let mut v = items(st, ctx, &Menu::App(id.clone()));
+            v.retain(|x| !matches!(x, Some(Item { act: Act::HideApp(_), .. })));
+            for x in v.iter_mut().filter(|x| matches!(x, Some(Item { act: Act::Pin(_) | Act::Unpin(_), .. }))) {
+                *x = i(g::UNPIN, tr("Remove from launcher"), remove(*from, id));
             }
             v
         }
@@ -123,6 +154,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::ADD, &tr("New folder with {}").replacen("{}", &st.app_name(next), 1), Act::Group(id.clone(), Tile::App(next.into()))));
             }
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            v.extend(launchers(st, id));
             if st.cfg.search.all_apps && !start.contains(id) {
                 let (k, hidden) = (id.clone(), st.cfg.search.hidden.contains(id));
                 let act = Act::Set(std::rc::Rc::new(move |c: &mut Config| if hidden { c.search.hidden.retain(|x| *x != k) } else { c.search.hidden.push(k.clone()) }));
@@ -431,7 +463,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
         _ => sh.measure(&i.label, 13.0, 400, None).0,
     });
     let cols = columns(m);
-    let w = w.fold(if cols > 1 { 0.0 } else { 120.0 }, f32::max).min(if matches!(m, Menu::App(_)) { 400.0 } else { 320.0 });
+    let w = w.fold(if cols > 1 { 0.0 } else { 120.0 }, f32::max).min(if matches!(m, Menu::App(_) | Menu::Launcher(..)) { 400.0 } else { 320.0 });
     let first = &v[..v.len().div_ceil(cols)];
     let h = if scrolls(m) { height(&v, ROW).min(SEEN) } else { height(first, row_height(ctx, first)) };
     ((w.ceil() + 54.0) * cols as f32 + 14.0, h + 14.0)

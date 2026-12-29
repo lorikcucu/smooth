@@ -370,8 +370,11 @@ impl Overlay {
     }
     /// Where the icon of an app rests, in pixels of the desktop.
     pub fn icon(&self, id: &str) -> Option<[i16; 4]> {
-        let bar = self.surface(Slot::Bar(Island::Apps)).filter(|_| self.side.shows(Island::Apps))?;
-        let r = bar.page.out.sprites.iter().find(|s| s.key == id)?.r.offset(bar.rect.x, bar.rect.y);
+        let on = |i: Island| {
+            let bar = self.surface(Slot::Bar(i)).filter(|_| self.side.shows(i))?;
+            Some(bar.page.out.sprites.iter().find(|s| s.key == id)?.r.offset(bar.rect.x, bar.rect.y))
+        };
+        let r = [Island::Apps].into_iter().chain(Island::LAUNCHERS).find_map(on)?;
         pixels(r, self.scale, (self.m.x, self.m.y))
     }
     /// How strong the shadows are, and how round.

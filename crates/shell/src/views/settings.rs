@@ -27,6 +27,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Bar => (g::BAR, tr("Bar")),
         Page::Islands => (g::ISLANDS, tr("Islands")),
         Page::Apps => (g::APPS, tr("Apps and windows")),
+        Page::Launcher => (g::PIN, tr("Launcher")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Quick => (g::SLIDERS, tr("Quick settings")),
         Page::Search => (g::SEARCH, tr("Start and search")),
@@ -323,6 +324,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Launcher | Island::Launcher2 | Island::Launcher3 => tr("Launcher"),
     }
 }
 
@@ -475,6 +477,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
+        Page::Launcher => &[],
         Page::Feeds => &[],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &[],
@@ -505,6 +508,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Bar => bar(l),
         Page::Islands => islands(l),
         Page::Apps => apps(l),
+        Page::Launcher => launcher(l),
         Page::Home => home(l),
         Page::Quick => quick(l),
         Page::Search => search(l),
@@ -734,7 +738,7 @@ fn islands(l: &mut List) {
         false if st.rtl => [tr("Right"), tr("Left")],
         false => [tr("Left"), tr("Right")],
     };
-    for i in Island::ALL.iter().copied().filter(|i| *i != Island::Github) {
+    for i in Island::ALL.iter().copied().filter(|i| *i != Island::Github && i.launcher().is_none()) {
         let now = cfg.bar.zone(i);
         let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
         // The tray is there as soon as something is pinned to it.
@@ -921,6 +925,25 @@ fn apps(l: &mut List) {
             None => "",
         };
         l.switch(&st.app_name(id), sub, on, Act::Set(Rc::new(move |c| if on { c.bar.always_show.retain(|x| *x != k) } else { c.bar.always_show.push(k.clone()) })));
+    }
+}
+
+fn launcher(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    l.note(tr("Right-click an app to add it here"));
+    for (n, i) in Island::LAUNCHERS.into_iter().enumerate() {
+        let on = cfg.bar.zone(i).is_some();
+        let act = Act::Set(Rc::new(move |c: &mut Config| c.bar.put(i, c.bar.zone(Island::Apps).filter(|_| !on))));
+        let sub = if on { l.room(i) } else { "" };
+        l.switch(&format!("{} {}", tr("Launcher"), n + 1), sub, on, act);
+        if on {
+            let this = cfg.bar.launcher(n);
+            l.amount(tr("Distance"), &format!("{} px", this.distance as u32), this.distance / Launcher::FARTHEST, Slide::Launcher(n));
+            for id in &this.apps {
+                l.button(&st.app_name(id), "", tr("Remove"), super::menu::remove(i, id));
+            }
+        }
     }
 }
 
@@ -1367,6 +1390,7 @@ mod tests {
             "bar.tray_order",
             "bar.by_tray",
             "bar.tray_hidden",
+            "bar.launchers",
             "pill.words",
             "pill.quiet",
             "search.own",
