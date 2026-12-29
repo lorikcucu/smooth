@@ -161,7 +161,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     if let Some(s) = quickadd::timer(q) {
         v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::i18n::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
     }
-    if let Some((name, url)) = search::shortcut(q) {
+    let online = st.cfg.search.online;
+    if let Some((name, url)) = search::shortcut(q).filter(|_| online) {
         v.push(hit(&pair(name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
     let other = search::other_layout(q);
@@ -234,11 +235,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             }
         }
     }
-    if let Some(u) = search::as_url(q) {
+    if let Some(u) = search::as_url(q).filter(|_| online) {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
-    let (name, url) = st.cfg.search.web(q);
-    v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40));
+    if online {
+        let (name, url) = st.cfg.search.web(q);
+        v.push(hit(q, &tr("Search with {}").replace("{}", name), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 40));
+    }
     sort(&mut v);
     v
 }
@@ -257,7 +260,8 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    // Files stay when nothing else is found.
+    if !query.trim().is_empty() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
@@ -270,6 +274,7 @@ mod tests {
     fn state() -> State {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
+        st.cfg.search.online = true;
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
     }
@@ -474,8 +479,16 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
     #[test]
-    fn the_web_is_always_an_option() {
-        assert!(results(&state(), "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
+    fn the_web_is_only_an_option_when_wanted() {
+        let mut st = state();
+        assert!(results(&st, "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
+        st.cfg.search.online = false;
+        for q in ["zzzz", "yt lofi", "wiki rust", "rust-lang.org", "https://example.com/x", "notep", "sound", "timer 10"] {
+            assert!(!results(&st, q).iter().any(|h| matches!(&h.act, Act::Url(u) if u.starts_with("http"))), "{q}");
+        }
+        assert_eq!(results(&st, "notep")[0].title, "Notepad");
+        let file = file_hit(&smooth_platform::files::Hit { name: "zzzz.txt".into(), path: r"C:\zzzz.txt".into(), folder: false });
+        assert_eq!((results(&st, "zzzz").len(), refresh(&st, "zzzz", &[file]).len()), (0, 1));
     }
     #[test]
     fn refresh_drops_uninstalled_apps_and_keeps_files() {

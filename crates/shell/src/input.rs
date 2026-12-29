@@ -829,6 +829,12 @@ impl App {
                         };
                         self.act(act, at);
                     }
+                    // Whatever the pill shows now: once the music is paused, something else may take its place.
+                    Button::Middle if slot == Slot::Bar(Island::Pill) && self.is_island(n, slot) => {
+                        if self.st.track.is_some() {
+                            self.act(Act::Media(smooth_platform::media::Cmd::Toggle), at);
+                        }
+                    }
                     Button::Middle => match spot.act {
                         Act::App(id) if matches!(slot, Slot::Bar(i) if i.apps()) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::One(_, w) if self.st.cfg.bar.middle_click_closes => self.act(Act::CloseWindow(w), at),

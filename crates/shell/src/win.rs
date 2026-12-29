@@ -237,7 +237,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let (sx, sy) = screen(x, y);
                 push(Ev::Press(me, Button::Right, sx, sy));
             }
-            WM_MBUTTONDOWN => {
+            // The second of two quick clicks counts too.
+            WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => {
                 let (sx, sy) = screen(x, y);
                 push(Ev::Press(me, Button::Middle, sx, sy));
             }

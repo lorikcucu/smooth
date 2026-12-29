@@ -482,6 +482,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime", "quick.drives"],
         Page::Search => &[
+            "search.online",
             "search.engine",
             "search.files",
             "search.everything",
@@ -1079,8 +1080,11 @@ fn search(l: &mut List) {
     l.section(tr("Search"));
     let name = Engine::KNOWN.iter().find(|k| k.0 == cfg.search.engine).map_or(tr("Another one"), |k| k.1);
     let widest = Engine::KNOWN.iter().map(|k| k.1).chain([tr("Another one")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
-    l.select(tr("Search the web with"), "", name, widest, Menu::Engine);
-    if cfg.search.engine == Engine::Own {
+    l.toggle(tr("Web results"), "", cfg.search.online, |c| c.search.online ^= true);
+    if cfg.search.online {
+        l.select(tr("Search the web with"), "", name, widest, Menu::Engine);
+    }
+    if cfg.search.online && cfg.search.engine == Engine::Own {
         let fits = cfg.search.own.is_empty() || site(&cfg.search.own).is_some();
         l.field(tr("Address of the search"), if fits { tr("With %s where your words go") } else { tr("This is not an address with %s in it") }, Field::Engine, "https://example.com/?q=%s");
     }
