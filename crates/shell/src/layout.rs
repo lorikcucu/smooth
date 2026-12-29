@@ -13,7 +13,11 @@ pub const GAP: f32 = 8.0;
 const MARGIN: f32 = 8.0;
 /// How deep the strip is that is kept free for the bar.
 pub fn strip(st: &State) -> f32 {
-    st.cfg.bar.distance + bar::PILL_H + 4.0
+    st.cfg.bar.distance + bar::PILL_H + clear(st)
+}
+/// Between the bar and the windows there is as much space as between the bar and the edge of the screen.
+fn clear(st: &State) -> f32 {
+    st.cfg.bar.distance.max(4.0)
 }
 
 /// Are there apps the bar of a screen has no room for?
@@ -23,7 +27,7 @@ pub fn more_apps(st: &State, sh: &Shared, mut ctx: Ctx) -> bool {
 }
 /// How far the islands move towards the edge to lie in the middle of the strip, when that is one piece of glass.
 pub fn sink(st: &State) -> f32 {
-    ((st.cfg.bar.distance - 4.0) / 2.0).round()
+    ((st.cfg.bar.distance - clear(st)) / 2.0).round()
 }
 
 /// Whether the islands go from right to left, as the taskbar of Windows does in such a language. An upright bar stays on the
@@ -259,7 +263,9 @@ mod tests {
     use smooth_platform::stats::{Disk, Stats};
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        let mut st = State::new(Default::default(), look);
+        st.cfg.bar.distance = MARGIN;
+        (Ctx { apps: 0, monitor: 0, w, h }, st)
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -453,7 +459,7 @@ mod tests {
         st.cfg.bar.put(Island::ShowDesktop, Some(Zone::Right));
         let mut after = islands(&st, &sh, &mut ctx, None);
         let (i, r) = after.pop().unwrap();
-        assert_eq!((i, r.w, r.h), (Island::ShowDesktop, bar::H, bar::H));
+        assert_eq!((i, r.w, r.h), (Island::ShowDesktop, bar::SLIVER, bar::H));
         assert!((ctx.w - MARGIN - 1.0..=ctx.w - MARGIN).contains(&r.right()));
         assert_eq!(after, before, "the others do not make room for it");
         // It gives way to a panel that needs its place.
@@ -462,7 +468,7 @@ mod tests {
             assert_eq!(v.iter().any(|(i, _)| *i == Island::ShowDesktop), stays);
         }
         // Without room to stand apart it follows the others.
-        let w = before.last().unwrap().1.right() - before[0].1.x + 2.0 * MARGIN + GAP + bar::H;
+        let w = before.last().unwrap().1.right() - before[0].1.x + 2.0 * MARGIN + GAP + bar::SLIVER;
         let v = islands(&st, &sh, &mut screen(w, 864.0).0, None);
         assert_eq!(v[v.len() - 2].1.right() + GAP, v[v.len() - 1].1.x);
     }
@@ -738,7 +744,8 @@ mod tests {
                 let pill = seat(v.iter().find(|i| i.0 == Island::Pill).unwrap().1);
                 let last = edge.turn((ctx.w, ctx.h)).0 - seat(v[v.len() - 1].1).end();
                 assert_eq!((pill.off, seat(v[0].1).at, last), (distance, distance, distance), "{edge:?}");
-                assert_eq!(strip(&st) - pill.far(), 4.0, "the windows end just above it");
+                assert_eq!(strip(&st) - pill.far(), distance.max(4.0), "as much space on this side");
+                assert!(edge.upright() || v.iter().all(|i| i.1.h == bar::H), "all of one height");
             }
         }
     }

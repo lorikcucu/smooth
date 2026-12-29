@@ -1045,7 +1045,7 @@ impl Overlay {
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. The first and the last one
-    /// have all of their corner.
+    /// have all of their corner. The button for the desktop is too narrow for half of it, so it belongs to it whole.
     fn to_the_edge(&self, st: &State, i: Island, r: Rect) -> Rect {
         let (screen, margin) = ((self.ctx.w, self.ctx.h), st.cfg.bar.distance + 1.0);
         let (s, whole) = (self.seat(r), self.edge.turn(screen).0);
@@ -1054,6 +1054,9 @@ impl Overlay {
             // All of its place in the column, or the pill would lie down and get up again under a pointer that is still.
             let half = views::bar::pill_slot(st, &self.gfx.shared) / 2.0;
             (from, to, deep) = (from.min(s.middle() - half), to.max(s.middle() + half), s.off.min(st.cfg.bar.distance) + views::bar::PILL_H);
+        }
+        if i == Island::ShowDesktop {
+            deep = s.far();
         }
         if from < margin {
             from = 0.0;
@@ -1321,12 +1324,6 @@ impl Overlay {
         }
         let r = self.edge.place(self.whole_screen(), Seat { at: at * self.scale, ..Default::default() });
         let _ = self.touch.at(r.x, r.y, time);
-    }
-    /// An island rises to meet the pointer.
-    pub fn lift(&self, i: Island, up: bool, motion: Motion) {
-        let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
-        let by = if up && !motion.reduced { (3.0 * self.scale).round() } else { 0.0 };
-        let _ = s.glass.lift(self.edge.inward(by), motion.follow());
     }
     /// Would something of this size show here, with the pointer there on the desktop?
     pub fn touches(&self, (w, h): (f32, f32), at: (i32, i32)) -> bool {

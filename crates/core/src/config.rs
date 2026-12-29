@@ -764,7 +764,7 @@ impl Bar {
             *keys = keys.iter().map(|k| lasting(k)).filter(|k| seen.insert(k.clone())).collect();
         }
         self.tray_hidden.retain(|k| !self.tray_pins.contains(k));
-        self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
+        self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 6.0 };
         self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
         self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
@@ -1112,7 +1112,7 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             tint: 0.62,
-            shadows: 100.0,
+            shadows: 0.0,
             corners: 100.0,
             border: Border::Normal,
             accent: String::new(),
@@ -1144,7 +1144,7 @@ impl Default for Bar {
             line: false,
             on_alert: false,
             reserve_space: true,
-            distance: 8.0,
+            distance: 6.0,
             backing: Backing::Off,
             icon_size: 26.0,
             magnify: true,
@@ -1420,8 +1420,8 @@ impl Config {
             pins.repair();
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        for part in [&mut self.look.shadows, &mut self.look.corners] {
-            *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
+        for (part, usual) in [(&mut self.look.shadows, 0.0), (&mut self.look.corners, 100.0)] {
+            *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { usual };
         }
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -1486,8 +1486,15 @@ impl Config {
         }
         c
     }
+    /// What this fork begins with: like the taskbar Windows used to have, with Start above its button.
+    pub fn classic() -> Config {
+        let mut c = Config::default();
+        c.bar.arrange(Layout::Windows);
+        c.search.start_at = StartAt::Button;
+        c
+    }
     pub fn load(path: &Path) -> Config {
-        let Some(t) = crate::store::read(path) else { return Config::default() };
+        let Some(t) = crate::store::read(path) else { return Config::classic() };
         if t.parse::<toml::Table>().is_err() {
             // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
@@ -1672,6 +1679,12 @@ mod tests {
         assert_eq!((&c.feeds.calendars[..], &c.ai.sources[..]), (&["C:\\mine\\a".to_string()][..], &["C:\\mine\\a".to_string()][..]), "files on this PC stay");
     }
     #[test]
+    fn it_begins_like_the_classic_taskbar() {
+        let c = Config::load(Path::new("there is no such file.toml"));
+        assert_eq!((c.bar.layout(), c.search.start_at, c.look.shadows), (Some(Layout::Windows), StartAt::Button, 0.0));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
     fn the_pill_greets_unless_told_otherwise() {
         assert_eq!(Config::parse("[pill]\nat_rest = \"fireworks\"").pill.at_rest, AtRest::Greeting);
         let mut c = Config::default();
@@ -1841,7 +1854,7 @@ mod tests {
     }
     #[test]
     fn the_distance_stays_sane() {
-        for (raw, is) in [("20", 20.0), ("-4.0", 0.0), ("90.0", 24.0), ("7.6", 8.0), ("nan", 8.0), ("'lots'", 8.0)] {
+        for (raw, is) in [("20", 20.0), ("-4.0", 0.0), ("90.0", 24.0), ("7.6", 8.0), ("nan", 6.0), ("'lots'", 6.0)] {
             assert_eq!(Config::parse(&format!("[bar]\ndistance = {raw}")).bar.distance, is, "distance = {raw}");
         }
     }
@@ -1929,9 +1942,9 @@ mod tests {
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
-        for (key, part) in [("shadows", (|l| l.shadows) as fn(&Look) -> f32), ("corners", |l| l.corners)] {
+        for (key, part, usual) in [("shadows", (|l| l.shadows) as fn(&Look) -> f32, 0.0), ("corners", |l| l.corners, 100.0)] {
             let of = |v: &str| part(&Config::parse(&format!("[look]\n{key} = {v}")).look);
-            assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
+            assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, usual, usual]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
