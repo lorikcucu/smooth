@@ -1,9 +1,14 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
+<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: an app opens from the launcher, the pill shows music and a message, and two buttons switch the sound output and the microphone"></p>
 <h1 align="center">Smooth</h1>
 <p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/fursonek/smooth">The original Smooth</a> · <a href="#what-is-different-here">What is different here</a> · <a href="#getting-it">Getting it</a></p>
 
-![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
+> [!IMPORTANT]
+> This is a modified fork of [fursonek/smooth](https://github.com/fursonek/smooth), changed since December 2026 and based on its
+> version 0.7.1. It is not the official version, and the people who make the original do not support it. If you want updates, weather
+> or online calendars, use [the original](https://github.com/fursonek/smooth).
+
+![Dark theme: Start on the left, the home panel in the middle and quick settings on the right, above the bar](docs/images/dark.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
@@ -11,12 +16,31 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 > **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
-<p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
+## What is different here
+
+![Both ends of the bar: apps and a launcher on the left, sound output, microphone, clock and the button for the desktop on the right](docs/images/bar.webp)
+
+- **A classic bar from the start.** Apps stand on the left with Start above its button, the clock and the notification area on the right.
+  *Settings → Bar* can put everything back in the middle. Tiles have equal heights and even spacing, with no lift under the pointer, and
+  no shadows unless you switch them on.
+- **Launchers.** Up to three tiles with apps you choose, each with its own distance, under *Settings → Launcher*. They show which of their
+  apps are open, and those apps leave the main tile.
+- **Sound and microphone buttons** on the bar switch between the devices you picked, each with an icon of your choice, under
+  *Settings → Sound*.
+- **Middle click on the pill** pauses the music, and another one resumes it.
+- **Show desktop** is a thin sliver in the corner, like the one Windows has.
+- **Games in exclusive full screen.** The bar goes at once while a game has the screen and nothing is asked of Explorer, so Alt+Tab back
+  into it works, however quickly you go back and forth.
+- **No network code.** The updater, weather, lyrics, online calendars, GitHub activity and AI plan limits from an address are removed.
+  Calendars can still be files on your PC. Web results in Start are off unless you switch them on.
+
+The pictures were made with the version before this one. [The design notes](docs/DESIGN.md) and [the changelog](CHANGELOG.md) come from the
+original, so they still mention some of what was removed.
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, graphics card, disks, network, AI plan
-limits, GitHub activity, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
+**The bar** has one island per thing: apps, launchers, date, memory, processor, graphics card, disks, network, AI plan
+limits, sound output, microphone, screen time, wallpaper. Drag islands and apps to reorder them, within the middle of the bar or to one of its
 ends, or put them all on one strip of glass from side to side. Icons grow under the pointer, windows show live previews
 that can be dragged to where the window should go, a program that wants you turns amber. It appears on every screen, at
 the bottom, at the top or upright at one of the sides. It can hide by itself, always or only while a window reaches it:
@@ -28,13 +52,13 @@ player offers to Windows when it can match the app to a single media session. Tu
 to hide these controls.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
-light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
+light up from the point of the click. There is a calm style without the bounces, and
 three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
 notification, a volume change, a microphone or camera in use, a login code to copy. Click it and it becomes the home panel:
 
-- player with seeking, a volume of its own and, if you switch them on, the words of the song; timer, stopwatch and focus mode;
+- player with seeking and a volume of its own; timer, stopwatch and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event. The pill can remind you a few
   minutes before one, and when it is a video call, a click joins it. The days of a second calendar can stand below those of the
@@ -51,11 +75,10 @@ A finished download can wait there in the same way, if you switch that on under 
 ![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
 
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
-the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
+the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`), and, once you switch on *Web results*, the web (`yt lo-fi`, `gh rust`). A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it. One slip of the fingers does no harm, nor does Russian typed on the English layout or the other way round.
 What you chose for the same letters before comes first. Pinned apps can be dragged into order, and onto one another to make a folder.
-Below them are all apps, as tiles or as a list with letters. Start opens out of the pill, at its button or in the middle of the screen, and the web is
-searched with the engine you like, or with an address of your own.
+Below them are all apps, as tiles or as a list with letters. Start opens out of the pill, at its button or in the middle of the screen.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete or Ctrl+W to close.
 
@@ -66,7 +89,7 @@ Tapping a text field calls the keyboard of Windows, and the bar and its panels m
 quiet until little is left. A click shows how much of every limit is left, when it starts over, and whether it will last at
 this pace. Those who want more on the bar can have a ring with the symbol of the service for each account, numbers, names, and the session together
 with the week. With many accounts the panel can put those of one service together. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
-(every account you use in it, also when it works in WSL), the Claude app, Claude Code, Codex, Orca, or [any file or address of your own](#limits-from-anywhere).
+(every account you use in it, also when it works in WSL), the Claude app, Claude Code, Codex, Orca, or [any file of your own](#limits-from-anywhere).
 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Sessions of GitHub Copilot, in its app or in a terminal, and those of OpenCode or OpenChamber can do the same. Off until you switch it on
@@ -82,7 +105,7 @@ While a USB stick, a card or an external disk is plugged in, it has a line there
 goes to the next. The clock can have seconds and other dates, the batteries of your Bluetooth devices can be small rings, and what
 you do not need can be hidden, all under *Settings → Islands*.
 
-![Light theme: weather, home panel and Start](docs/images/light.jpg)
+![Light theme: the settings of the launcher, and where the sound goes](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations, or when you switch them off in Smooth alone.
@@ -108,6 +131,7 @@ language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
 | wheel over the pill or the status | volume. *Settings → Bar → Mouse wheel over the bar* makes it switch virtual desktops instead, over every island |
+| middle click on the pill | pause the music, and again to go on |
 | middle click on an app | new window by default. Turn on *Settings → Apps and windows → Middle-click to close an app* to close all its windows instead |
 | drag a pinned app in Start | put it where you like; dropped on another app it makes a folder. <kbd>Ctrl</kbd> with an arrow does the same without a mouse |
 | <kbd>Shift</kbd>+click on an app | new window |
@@ -128,7 +152,7 @@ To show the bar on the main monitor alone, turn off *Settings → Bar → On eve
 whether each shows all open apps or only those with a window on that screen. With several monitors, *Settings for* at the top of the pages *Bar*
 and *Islands* chooses one of them: whether it has a bar, when that hides, and which islands are left out there.
 
-Turn on *Settings → Islands → Show desktop* for a button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
+Turn on *Settings → Islands → Show desktop* for a thin button in the corner that works like <kbd>Win</kbd>+<kbd>D</kbd>.
 Click it to show the desktop and click again to bring your windows back. Drag it along the bar to move it.
 
 *Settings → Islands → Virtual desktops* shows them as dots or numbers. Click one to go there, or the one you are on for Task View. The wheel
@@ -163,8 +187,8 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest), or `smooth-arm64.exe` for a PC with
-an ARM processor. It is one file:
+There is no download of this version; you build it yourself. Get [Rust](https://rustup.rs) and the Visual Studio C++ build tools, and
+run `cargo build --release`. The program is then in `target\release`, and it is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -174,36 +198,17 @@ smooth.exe --install    copies it to your programs, with a shortcut
 
 The last one is also a button under *Settings → General* while Smooth is not installed.
 
-The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
-Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
-
-**If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
-that the [release page](https://github.com/fursonek/smooth/releases) shows next to the file:
-
-```
-(Get-FileHash .\smooth.exe -Algorithm SHA256).Hash
-```
-
-If it differs, do not run the file. If it is the same, you have the published file, and Microsoft can look at it again: send it as
-a [suspected false alarm](https://www.microsoft.com/wdsi/filesubmission), with the name Defender gave. Names that end in `!ml` come from
-machine learning and not from a known virus, but only Microsoft can take the detection back. Please leave Defender switched on.
-
-From 0.6.0 on, each release also carries a proof that GitHub built it from this source:
-`gh attestation verify smooth.exe -R fursonek/smooth`.
-
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
 *Settings → Privacy* writes the settings into a file for another PC, and reads them from one.
 
-Needs Windows 11, on x64 or ARM64. It is made on build 26300 and used on others.
+Needs Windows 11 on x64. So far this version has run on one build of Windows, 26300.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with the timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
+**Updates** do not come by themselves: this version never looks for one. Get the new code and build it again.
 
 ## What it costs
 
-Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026:
+Measured by the author of the original, with the original. Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026:
 
 | | |
 |---|---|
@@ -219,18 +224,8 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 ## Privacy
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
-
-| | |
-|---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
-| Weather, and the air if you ask for it | what you type to find your town, then its coordinates (or those of where you are, to about a kilometre, if you choose that), to [Open-Meteo](https://open-meteo.com) |
-| GitHub activity | your public contributions page, once you enter a user name |
-| Calendars | the `.ics` addresses you add |
-| Lyrics | title and artist of each song you play, once, to [LRCLIB](https://lrclib.net) |
-| AI plan limits | the `https://` addresses you add, if any; Claude Code and Codex ask their own makers when you let Smooth start them |
+There is no telemetry and no account, and the program has no code to talk to the internet. A link you click, or a web result you
+choose, opens in your browser. Claude Code and Codex ask their own makers when you let Smooth start them, which is off at first.
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else, encrypted for your Windows account; a picture
@@ -263,7 +258,7 @@ WSL can use the same command, with the path of Linux and `WSLENV=CLAUDE_CONFIG_D
 
 ## Limits from anywhere
 
-*Settings → AI limits → Something else* takes the path of a JSON file or an `https://` address. Whatever can write this
+*Settings → AI limits → Something else* takes the path of a JSON file. Whatever can write this
 can put a limit on the bar:
 
 ```json
@@ -274,7 +269,7 @@ can put a limit on the bar:
 ```
 
 `used` is a percentage unless there is an `of`. `resets_at` is a date or Unix seconds, `minutes` is how long the limit runs; both
-may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again as soon as it changes, an address every five minutes.
+may be left out. For several accounts, give a list of these, or `{"accounts": [...]}`. The file is read again as soon as it changes.
 
 Where you pay by use there is no share, only what is left. Give that instead, or next to the windows:
 
@@ -288,8 +283,8 @@ Where you pay by use there is no share, only what is left. Give that instead, or
 `currency` is a code of three letters, or a word such as `credits`. `maker` names the service an account belongs to, so that accounts of one
 service stand together. What [DeepSeek](https://api-docs.deepseek.com/api/get-user-balance/) and
 [OpenRouter](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits) answer to a question for the balance is understood as
-it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Smooth has no place for one,
-and it does not belong into an address either. What `agy usage --json` of Antigravity prints is understood in the same way. Smooth does not start
+it is: a script that asks them every now and then and saves the answer is enough. The key stays with that script; Smooth has no place for one.
+What `agy usage --json` of Antigravity prints is understood in the same way. Smooth does not start
 that one, because Google does not want other programs to.
 
 ## Known limits
@@ -302,7 +297,7 @@ that one, because Google does not want other programs to.
   menu of Windows may be seen there for a moment before the one of Smooth takes its place, and Alt+Tab is the one of Windows.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:
   battery, laptop brightness, joining a Wi-Fi network.
-- Touch screens have been tried on one computer only. Not tried at all: input method editors, games in exclusive full screen.
+- Touch screens have been tried on one computer only, by the author of the original. Not tried at all: input method editors, ARM64.
 
 ## The code
 
@@ -316,11 +311,14 @@ that one, because Google does not want other programs to.
 | [`crates/shell`](crates/shell) | the program |
 
 [docs/DESIGN.md](docs/DESIGN.md) explains how it works and why. [CONTRIBUTING.md](CONTRIBUTING.md) says how to change it.
-The film and the banner above are code too: see [`film`](film).
+The pictures above are made by code too: see [`film`](film).
 
 ## Licence
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+MIT or Apache 2.0.
+
+Smooth was made by [fursonek](https://github.com/fursonek) and [its contributors](https://github.com/fursonek/smooth/graphs/contributors).
+This fork is under the same licence.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
