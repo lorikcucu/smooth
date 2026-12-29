@@ -970,3 +970,4 @@ Web results = Nettresultater
 Search apps and files = Søk etter apper og filer
 Give an icon to each output the button should switch between. = Gi et ikon til hver utgang knappen skal veksle mellom.
 Give an icon to each microphone the button should switch between. = Gi et ikon til hver mikrofon knappen skal veksle mellom.
+Minimum width = Minste bredde

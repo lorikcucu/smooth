@@ -968,3 +968,4 @@ Web results = 网页结果
 Search apps and files = 搜索应用和文件
 Give an icon to each output the button should switch between. = 为按钮要切换的每个输出设备选择一个图标。
 Give an icon to each microphone the button should switch between. = 为按钮要切换的每个麦克风选择一个图标。
+Minimum width = 最小宽度

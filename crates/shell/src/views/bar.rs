@@ -1249,6 +1249,8 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 /// How wide a key of the music is, and what is before the title.
 const KEY: f32 = 30.0;
 const COVER: f32 = 48.0;
+/// The wave after it, with the space around that.
+const WAVE: f32 = 56.0;
 
 fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     let c = ui.c;
@@ -1286,16 +1288,40 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
-    let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
-        let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false };
-        says(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
-        below.x.ceil()
-    } else {
-        0.0
+    let least = least(st, ctx);
+    let need = |what: Pill| {
+        let mut f = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, down: false };
+        says(&mut f, st, ctx, what, 0.0);
+        f.x.ceil()
     };
-    says(f, st, ctx, now, wide);
+    match now {
+        Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint => {
+            let below = need(st.pill_below(ctx.monitor)).max(least);
+            says(f, st, ctx, now, below)
+        }
+        // As round as it gets.
+        Pill::Idle if st.cfg.pill.at_rest == AtRest::Dot => says(f, st, ctx, now, 0.0),
+        // These have a text that can use the room.
+        Pill::Media | Pill::Toast | Pill::Shot => says(f, st, ctx, now, least),
+        // The others stand in the middle of it.
+        _ => {
+            let spare = (least - need(now.clone())).max(0.0);
+            f.gap((spare / 2.0).floor());
+            says(f, st, ctx, now, 0.0);
+            f.gap((spare / 2.0).ceil());
+        }
+    }
+}
+/// How wide the pill is at least. On a small screen the others need the room more, and an upright bar has none for it.
+fn least(st: &State, ctx: Ctx) -> f32 {
+    if st.cfg.bar.edge.upright() {
+        0.0
+    } else {
+        st.cfg.pill.width.min(ctx.w * 0.16).floor()
+    }
 }
 /// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
+/// For a song, a message and a screenshot it is the least they take.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
     let c = f.c;
     match what {
@@ -1369,7 +1395,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             });
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
+            let shown = w.clamp(60.0, 210.0).max(wide - COVER - WAVE);
             let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys) else {
                 if singing(st) {
                     f.add(LYRIC.min(ctx.w * 0.16), |ui, r| sung(ui, st, t, r));
@@ -1455,7 +1481,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(13.0);
             let body = n.body.replace('\n', " · ");
             let site = n.source.as_ref().map_or(0.0, |s| (f.sh.measure(s, 11.5, 400, None).0 + 10.0).min(165.0));
-            let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+            let w = (f.sh.measure(&n.title, 13.5, 600, None).0 + site).max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil().max(wide - 113.0) + 2.0;
             f.add(w, |ui, r| {
                 ui.headline(if n.title.is_empty() { &n.app } else { &n.title }, n.source.as_deref(), rect(r.x, 11.0, r.w, 20.0), 13.5);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
@@ -1491,7 +1517,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             });
             f.gap(11.0);
             let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
-            let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
+            let w = (f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0).max(wide - f.x - 20.0);
             f.add(w, |ui, r| {
                 ui.text(title, rect(r.x, r.cy() - 17.0, r.w, 18.0), 13.0, 600, c.text);
                 ui.text(sub, rect(r.x, r.cy(), r.w, 16.0), 11.5, 400, c.dim);
@@ -1948,6 +1974,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_pill_has_a_least_width() {
+        use super::*;
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 4, monitor: 0, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), plain());
+        let width = |st: &State| size(st, &sh, ctx, Island::Pill).0;
+        let soon = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        // The greeting, a song with a short name, and the volume over it: nothing moves.
+        assert_eq!(width(&st), 300.0);
+        st.track = Some(crate::state::tests::track("x", true));
+        assert_eq!((st.pill(0), width(&st)), (Pill::Media, 300.0));
+        st.keys = Some(Keys { monitor: 0, width: 300.0, hold: false });
+        assert_eq!(width(&st), 300.0, "with its keys");
+        st.keys = None;
+        st.volume_until = Some(soon);
+        assert_eq!((st.pill(0), width(&st)), (Pill::Volume, 300.0));
+        st.volume_until = None;
+        // What needs more has it, and without a least width it is as before.
+        st.track.as_mut().unwrap().title = "A song with a name that goes on and on and on".into();
+        assert!(width(&st) > 300.0);
+        st.track.as_mut().unwrap().title = "x".into();
+        st.cfg.pill.width = 0.0;
+        assert!(width(&st) < 200.0);
+        // A small screen has no room to give away.
+        st.cfg.pill.width = 500.0;
+        assert_eq!(size(&st, &sh, Ctx { w: 1366.0, ..ctx }, Island::Pill).0, 218.0);
+        st.track = None;
+        st.cfg.pill.at_rest = AtRest::Dot;
+        assert_eq!(width(&st), PILL_H, "a dot stays round");
+    }
     #[test]
     fn a_launcher_knows_what_is_open() {
         use super::*;

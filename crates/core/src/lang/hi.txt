@@ -965,3 +965,4 @@ Web results = वेब परिणाम
 Search apps and files = ऐप और फ़ाइलें खोजें
 Give an icon to each output the button should switch between. = हर उस आउटपुट को एक आइकन दें जिनके बीच बटन को बदलना है।
 Give an icon to each microphone the button should switch between. = हर उस माइक्रोफ़ोन को एक आइकन दें जिनके बीच बटन को बदलना है।
+Minimum width = न्यूनतम चौड़ाई

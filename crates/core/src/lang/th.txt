@@ -970,3 +970,4 @@ Web results = ผลลัพธ์จากเว็บ
 Search apps and files = ค้นหาแอปและไฟล์
 Give an icon to each output the button should switch between. = เลือกไอคอนให้เอาต์พุตแต่ละตัวที่ต้องการให้ปุ่มสลับไปมา
 Give an icon to each microphone the button should switch between. = เลือกไอคอนให้ไมโครโฟนแต่ละตัวที่ต้องการให้ปุ่มสลับไปมา
+Minimum width = ความกว้างขั้นต่ำ

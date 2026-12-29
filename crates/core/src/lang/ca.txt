@@ -973,3 +973,4 @@ Web results = Resultats del web
 Search apps and files = Cerca aplicacions i fitxers
 Give an icon to each output the button should switch between. = Dona una icona a cada sortida entre les quals ha de canviar el botó.
 Give an icon to each microphone the button should switch between. = Dona una icona a cada micròfon entre els quals ha de canviar el botó.
+Minimum width = Amplada mínima

@@ -971,3 +971,4 @@ Web results = Tīmekļa rezultāti
 Search apps and files = Meklēt lietotnes un failus
 Give an icon to each output the button should switch between. = Piešķiriet ikonu katrai izvadei, starp kurām pogai jāpārslēdz.
 Give an icon to each microphone the button should switch between. = Piešķiriet ikonu katram mikrofonam, starp kuriem pogai jāpārslēdz.
+Minimum width = Mazākais platums

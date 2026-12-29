@@ -28,6 +28,8 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 - **Sound and microphone buttons** on the bar switch between the devices you picked, each with an icon of your choice, under
   *Settings → Sound*.
 - **Middle click on the pill** pauses the music, and another one resumes it.
+- **The pill has a minimum width,** so a song with a short name does not make it tiny, and its neighbours stay where they are.
+  *Settings → Islands → Minimum width* changes it or switches it off.
 - **Show desktop** is a thin sliver in the corner, like the one Windows has.
 - **Games in exclusive full screen.** The bar goes at once while a game has the screen and nothing is asked of Explorer, so Alt+Tab back
   into it works, however quickly you go back and forth.

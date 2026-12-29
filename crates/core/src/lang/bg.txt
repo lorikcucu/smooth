@@ -972,3 +972,4 @@ Web results = Резултати от мрежата
 Search apps and files = Търсене на приложения и файлове
 Give an icon to each output the button should switch between. = Изберете икона за всеки изход, между които бутонът да превключва.
 Give an icon to each microphone the button should switch between. = Изберете икона за всеки микрофон, между които бутонът да превключва.
+Minimum width = Минимална ширина

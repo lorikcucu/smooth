@@ -970,3 +970,4 @@ Web results = Verkkotulokset
 Search apps and files = Etsi sovelluksia ja tiedostoja
 Give an icon to each output the button should switch between. = Anna kuvake jokaiselle ulostulolle, joiden välillä painike vaihtaa.
 Give an icon to each microphone the button should switch between. = Anna kuvake jokaiselle mikrofonille, joiden välillä painike vaihtaa.
+Minimum width = Vähimmäisleveys

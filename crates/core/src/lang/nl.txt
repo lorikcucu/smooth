@@ -970,3 +970,4 @@ Web results = Webresultaten
 Search apps and files = Apps en bestanden zoeken
 Give an icon to each output the button should switch between. = Geef een pictogram aan elke uitvoer waartussen de knop moet wisselen.
 Give an icon to each microphone the button should switch between. = Geef een pictogram aan elke microfoon waartussen de knop moet wisselen.
+Minimum width = Minimale breedte

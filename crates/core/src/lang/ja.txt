@@ -968,3 +968,4 @@ Web results = ウェブの検索結果
 Search apps and files = アプリとファイルを検索
 Give an icon to each output the button should switch between. = ボタンで切り替える出力先にアイコンを付けてください。
 Give an icon to each microphone the button should switch between. = ボタンで切り替えるマイクにアイコンを付けてください。
+Minimum width = 最小の幅

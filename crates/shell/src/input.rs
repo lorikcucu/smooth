@@ -12,7 +12,7 @@ use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev, Touch};
 use smooth_compose::reading::starts_rtl;
-use smooth_core::config::{Bar, General, Island, Launcher, Scrolling, TrayDrop, Wheel};
+use smooth_core::config::{Bar, General, Island, Launcher, PillCfg, Scrolling, TrayDrop, Wheel};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::finger::{self, Finger, Lift, Step, Under};
 use smooth_core::i18n::{plural, tr};
@@ -951,6 +951,7 @@ impl App {
                 }
             }
             Slide::Distance => self.set(|c| c.bar.distance = (Bar::DISTANCE_MAX * v).round()),
+            Slide::Pill => self.set(|c| c.pill.width = (v * PillCfg::WIDEST / 10.0).round() * 10.0),
             Slide::Launcher(n) => {
                 let n = *n;
                 self.set(|c| c.bar.launcher_mut(n).distance = (v * Launcher::FARTHEST / 4.0).round() * 4.0)

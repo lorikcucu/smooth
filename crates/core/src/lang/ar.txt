@@ -974,3 +974,4 @@ Web results = نتائج الويب
 Search apps and files = البحث في التطبيقات والملفات
 Give an icon to each output the button should switch between. = اختر رمزًا لكل مخرج صوت يبدّل الزر بينها.
 Give an icon to each microphone the button should switch between. = اختر رمزًا لكل ميكروفون يبدّل الزر بينها.
+Minimum width = أدنى عرض

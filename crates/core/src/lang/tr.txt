@@ -969,3 +969,4 @@ Web results = Web sonuçları
 Search apps and files = Uygulamalarda ve dosyalarda ara
 Give an icon to each output the button should switch between. = Düğmenin geçiş yapacağı her çıkışa bir simge verin.
 Give an icon to each microphone the button should switch between. = Düğmenin geçiş yapacağı her mikrofona bir simge verin.
+Minimum width = En az genişlik

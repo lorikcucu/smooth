@@ -437,6 +437,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "status.keyboard",
             "status.keyboard_pill",
             "pill.at_rest",
+            "pill.width",
             "pill.brightness",
             "pill.changes",
             "pill.music",
@@ -888,6 +889,9 @@ fn islands(l: &mut List) {
         AtRest::Words => l.field(tr("Your own words"), tr("Without any, it greets you"), Field::Words, &super::bar::greeting(st)),
         _ => {}
     }
+    let width = cfg.pill.width;
+    let says = if width > 0.0 { format!("{} px", width as u32) } else { tr("Off").into() };
+    l.amount(tr("Minimum width"), &says, width / PillCfg::WIDEST, Slide::Pill);
     l.toggle(tr("Music"), tr("What plays is listed below, so that you can leave it out"), cfg.pill.music, |c| c.pill.music ^= true);
     if cfg.pill.music {
         let mut all: Vec<&String> = cfg.pill.quiet.iter().chain(st.players.iter().map(|p| &p.app)).collect();

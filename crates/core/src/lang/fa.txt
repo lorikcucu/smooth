@@ -974,3 +974,4 @@ Web results = نتایج وب
 Search apps and files = جست‌وجوی برنامه‌ها و فایل‌ها
 Give an icon to each output the button should switch between. = برای هر خروجی که دکمه باید میان آن‌ها جابه‌جا شود نمادی انتخاب کنید.
 Give an icon to each microphone the button should switch between. = برای هر میکروفونی که دکمه باید میان آن‌ها جابه‌جا شود نمادی انتخاب کنید.
+Minimum width = کمترین پهنا

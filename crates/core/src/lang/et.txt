@@ -969,3 +969,4 @@ Web results = Veebitulemused
 Search apps and files = Otsi rakendusi ja faile
 Give an icon to each output the button should switch between. = Anna ikoon igale väljundile, mille vahel nupp peaks vahetama.
 Give an icon to each microphone the button should switch between. = Anna ikoon igale mikrofonile, mille vahel nupp peaks vahetama.
+Minimum width = Vähim laius

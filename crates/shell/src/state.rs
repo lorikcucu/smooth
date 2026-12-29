@@ -218,6 +218,8 @@ pub enum Slide {
     Size,
     /// How far a launcher stays away.
     Launcher(usize),
+    /// How wide the pill is at least.
+    Pill,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

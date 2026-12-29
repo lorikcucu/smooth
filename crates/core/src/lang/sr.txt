@@ -972,3 +972,4 @@ Web results = Rezultati sa veba
 Search apps and files = Pretraži aplikacije i datoteke
 Give an icon to each output the button should switch between. = Dodelite ikonu svakom izlazu između kojih dugme treba da menja.
 Give an icon to each microphone the button should switch between. = Dodelite ikonu svakom mikrofonu između kojih dugme treba da menja.
+Minimum width = Najmanja širina

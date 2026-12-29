@@ -967,3 +967,4 @@ Web results = 웹 검색 결과
 Search apps and files = 앱 및 파일 검색
 Give an icon to each output the button should switch between. = 버튼으로 전환할 각 출력에 아이콘을 지정하세요.
 Give an icon to each microphone the button should switch between. = 버튼으로 전환할 각 마이크에 아이콘을 지정하세요.
+Minimum width = 최소 너비

@@ -965,3 +965,4 @@ Web results = Webergebnisse
 Search apps and files = Apps und Dateien durchsuchen
 Give an icon to each output the button should switch between. = Gib jeder Ausgabe, zwischen denen die Taste wechseln soll, ein Symbol.
 Give an icon to each microphone the button should switch between. = Gib jedem Mikrofon, zwischen denen die Taste wechseln soll, ein Symbol.
+Minimum width = Mindestbreite

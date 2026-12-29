@@ -970,3 +970,4 @@ Web results = Результати з інтернету
 Search apps and files = Пошук програм і файлів
 Give an icon to each output the button should switch between. = Призначте піктограму кожному виходу, між якими має перемикати кнопка.
 Give an icon to each microphone the button should switch between. = Призначте піктограму кожному мікрофону, між якими має перемикати кнопка.
+Minimum width = Мінімальна ширина

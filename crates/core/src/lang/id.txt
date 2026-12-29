@@ -968,3 +968,4 @@ Web results = Hasil web
 Search apps and files = Cari aplikasi dan file
 Give an icon to each output the button should switch between. = Beri ikon pada setiap keluaran yang akan digilir oleh tombol.
 Give an icon to each microphone the button should switch between. = Beri ikon pada setiap mikrofon yang akan digilir oleh tombol.
+Minimum width = Lebar minimum

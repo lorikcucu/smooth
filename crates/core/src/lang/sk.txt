@@ -971,3 +971,4 @@ Web results = Výsledky z webu
 Search apps and files = Hľadať aplikácie a súbory
 Give an icon to each output the button should switch between. = Priraďte ikonu každému výstupu, medzi ktorými má tlačidlo prepínať.
 Give an icon to each microphone the button should switch between. = Priraďte ikonu každému mikrofónu, medzi ktorými má tlačidlo prepínať.
+Minimum width = Minimálna šírka

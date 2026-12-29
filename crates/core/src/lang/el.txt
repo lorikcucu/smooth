@@ -969,3 +969,4 @@ Web results = Αποτελέσματα web
 Search apps and files = Αναζήτηση εφαρμογών και αρχείων
 Give an icon to each output the button should switch between. = Δώστε ένα εικονίδιο σε κάθε έξοδο μεταξύ των οποίων θα εναλλάσσεται το κουμπί.
 Give an icon to each microphone the button should switch between. = Δώστε ένα εικονίδιο σε κάθε μικρόφωνο μεταξύ των οποίων θα εναλλάσσεται το κουμπί.
+Minimum width = Ελάχιστο πλάτος

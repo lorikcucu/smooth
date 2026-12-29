@@ -965,3 +965,4 @@ Web results = Výsledky z webu
 Search apps and files = Hledat aplikace a soubory
 Give an icon to each output the button should switch between. = Dejte ikonu každému výstupu, mezi kterými má tlačítko přepínat.
 Give an icon to each microphone the button should switch between. = Dejte ikonu každému mikrofonu, mezi kterými má tlačítko přepínat.
+Minimum width = Minimální šířka

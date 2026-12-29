@@ -966,3 +966,4 @@ Web results = Результаты из интернета
 Search apps and files = Поиск приложений и файлов
 Give an icon to each output the button should switch between. = Задайте значок каждому устройству, между которыми должна переключать кнопка.
 Give an icon to each microphone the button should switch between. = Задайте значок каждому микрофону, между которыми должна переключать кнопка.
+Minimum width = Минимальная ширина

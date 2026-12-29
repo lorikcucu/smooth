@@ -971,3 +971,4 @@ Web results = Žiniatinklio rezultatai
 Search apps and files = Ieškoti programų ir failų
 Give an icon to each output the button should switch between. = Priskirkite piktogramą kiekvienai išvesčiai, tarp kurių mygtukas turi perjungti.
 Give an icon to each microphone the button should switch between. = Priskirkite piktogramą kiekvienam mikrofonui, tarp kurių mygtukas turi perjungti.
+Minimum width = Mažiausias plotis

@@ -968,3 +968,4 @@ Web results = ওয়েব ফলাফল
 Search apps and files = অ্যাপ ও ফাইল খুঁজুন
 Give an icon to each output the button should switch between. = বোতামটি যেসব আউটপুটের মধ্যে বদলাবে, তার প্রতিটিকে একটি আইকন দিন।
 Give an icon to each microphone the button should switch between. = বোতামটি যেসব মাইক্রোফোনের মধ্যে বদলাবে, তার প্রতিটিকে একটি আইকন দিন।
+Minimum width = সর্বনিম্ন প্রস্থ

@@ -1007,6 +1007,8 @@ pub struct PillCfg {
     pub at_rest: AtRest,
     /// For `AtRest::Words`. Empty: the greeting.
     pub words: String,
+    /// How wide it is at least, whatever it shows. 0: as wide as that needs.
+    pub width: f32,
     /// Show the brightness, and not the bubble of Windows.
     pub brightness: bool,
     /// Caps Lock, Num Lock and another sound output show for a moment.
@@ -1338,9 +1340,12 @@ impl Default for Status {
         }
     }
 }
+impl PillCfg {
+    pub const WIDEST: f32 = 500.0;
+}
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), width: 300.0, brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
     }
 }
 impl Default for Home {
@@ -1561,6 +1566,8 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        let width = &mut self.pill.width;
+        *width = if width.is_finite() { width.clamp(0.0, PillCfg::WIDEST).round() } else { 300.0 };
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.home.break_minutes = self.home.break_minutes.clamp(0, 60);
@@ -1818,6 +1825,12 @@ mod tests {
         assert_eq!((c.general.updates, &c.weather.town, c.pill.lyrics, c.pill.at_rest), (false, &None, false, AtRest::Date));
         assert_eq!((c.bar.zone(Island::Github), c.feeds.github.as_str()), (None, ""));
         assert_eq!((&c.feeds.calendars[..], &c.ai.sources[..]), (&["C:\\mine\\a".to_string()][..], &["C:\\mine\\a".to_string()][..]), "files on this PC stay");
+    }
+    #[test]
+    fn the_width_of_the_pill_stays_sane() {
+        for (raw, is) in [("240", 240.0), ("0", 0.0), ("-9.0", 0.0), ("9000.0", 500.0), ("nan", 300.0), ("'wide'", 300.0)] {
+            assert_eq!(Config::parse(&format!("[pill]\nwidth = {raw}")).pill.width, is, "width = {raw}");
+        }
     }
     #[test]
     fn it_begins_like_the_classic_taskbar() {

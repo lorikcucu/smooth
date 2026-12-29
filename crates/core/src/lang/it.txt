@@ -964,3 +964,4 @@ Web results = Risultati web
 Search apps and files = Cerca app e file
 Give an icon to each output the button should switch between. = Assegna un’icona a ogni uscita tra cui il pulsante deve passare.
 Give an icon to each microphone the button should switch between. = Assegna un’icona a ogni microfono tra cui il pulsante deve passare.
+Minimum width = Larghezza minima

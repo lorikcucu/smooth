@@ -970,3 +970,4 @@ Web results = Веб нәтижелері
 Search apps and files = Қолданбалар мен файлдарды іздеу
 Give an icon to each output the button should switch between. = Түйме ауыстыратын әр шығысқа белгіше беріңіз.
 Give an icon to each microphone the button should switch between. = Түйме ауыстыратын әр микрофонға белгіше беріңіз.
+Minimum width = Ең аз ені

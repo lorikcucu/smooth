@@ -969,3 +969,4 @@ Web results = Webresultater
 Search apps and files = Søg efter apps og filer
 Give an icon to each output the button should switch between. = Giv et ikon til hver udgang, som knappen skal skifte mellem.
 Give an icon to each microphone the button should switch between. = Giv et ikon til hver mikrofon, som knappen skal skifte mellem.
+Minimum width = Mindste bredde

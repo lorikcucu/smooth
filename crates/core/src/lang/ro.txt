@@ -967,3 +967,4 @@ Web results = Rezultate web
 Search apps and files = Caută aplicații și fișiere
 Give an icon to each output the button should switch between. = Dă o pictogramă fiecărei ieșiri între care trebuie să comute butonul.
 Give an icon to each microphone the button should switch between. = Dă o pictogramă fiecărui microfon între care trebuie să comute butonul.
+Minimum width = Lățime minimă
