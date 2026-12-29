@@ -36,6 +36,9 @@ pub struct Sound {
     /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
+    /// Id of the microphone in use, and all of them; empty when there is none, or nobody has asked.
+    pub mic: String,
+    pub mics: Vec<Device>,
     pub sessions: Vec<Session>,
     /// The program that `SessionStep` was just for, and how loud it is now.
     pub stepped: Option<(String, f32)>,
@@ -49,6 +52,7 @@ pub enum Cmd {
     /// Let hear how loud it is now.
     Chime,
     ToggleMute,
+    /// Use this output or this microphone from now on.
     Device(String),
     Session(String, f32),
     /// Change the volume of one app by hundredths.
@@ -58,6 +62,8 @@ pub enum Cmd {
     Watch(bool),
     /// The same for the microphones.
     WatchMicrophones(bool),
+    /// Tell which microphones there are. This does not listen to them, but nobody asks without a reason.
+    ListMicrophones(bool),
     /// Mute every microphone, or let them hear again.
     MuteMicrophones(bool),
 }
@@ -141,9 +147,9 @@ impl IAudioSessionEvents_Impl for Listener_Impl {
 fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
-fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
+fn devices(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Device>> {
     unsafe {
-        let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let c = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         let mut out = vec![];
         for i in 0..c.GetCount()? {
             let d = c.Item(i)?;
@@ -298,6 +304,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let mut inputs: Vec<(String, IAudioEndpointVolume)> = vec![];
         let mut hush = Hush::default();
         let mut next = Cmd::Refresh;
+        let mut list_inputs = false;
         // Taken from the queue, but not yet its turn.
         let mut kept = None;
         loop {
@@ -370,6 +377,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 }
                 Cmd::Watch(w) => watch = *w,
                 Cmd::WatchMicrophones(w) => listen = *w,
+                Cmd::ListMicrophones(w) => list_inputs = *w,
                 _ => {}
             }
             let there = if listen { microphones(&e).unwrap_or_default() } else { vec![] };
@@ -392,7 +400,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 }
             }
             let quiet = if listen { out(&muted()) } else { last.quiet };
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), quiet, stepped, ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), quiet, stepped, ..Default::default() };
+            if list_inputs {
+                now.mic = e.GetDefaultAudioEndpoint(eCapture, eMultimedia).and_then(|d| d.GetId()).map(take).unwrap_or_default();
+                now.mics = devices(&e, eCapture).unwrap_or_default();
+            }
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());

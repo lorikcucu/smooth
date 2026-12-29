@@ -137,6 +137,7 @@ pub enum Page {
     /// Their icons on the bar, their windows and the switching between them.
     Apps,
     Launcher,
+    Sound,
     Home,
     Quick,
     Search,
@@ -148,8 +149,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 15] =
-        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Launcher, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 16] =
+        [Page::General, Page::Look, Page::Bar, Page::Islands, Page::Apps, Page::Launcher, Page::Sound, Page::Home, Page::Quick, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -360,6 +361,8 @@ pub enum Act {
     AskForget(Option<String>),
     Forget(String),
     Output(String),
+    /// Another microphone.
+    Input(String),
     Mixer,
     Mute,
     MuteApp(String, bool),

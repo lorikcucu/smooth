@@ -9,7 +9,7 @@ use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Maker, Phase};
 use smooth_core::bluetooth::DeviceKind;
 use smooth_core::color::{rgb, Color, Contrast};
-use smooth_core::config::{Agents, AppsAs, AtRest, Backing, Config, Edge, Engine, Island, Layout, Several, Showing, StartButton, StartSize};
+use smooth_core::config::{Agents, AppsAs, AtRest, Backing, choose, Config, Edge, Engine, Island, Layout, MicIcon, Several, Showing, SoundIcon, StartButton, StartSize};
 use smooth_core::date::{minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Day, Hour, Sky, Town, Weather};
@@ -48,6 +48,10 @@ pub fn run(args: &[String]) -> Result<()> {
         crate::icons::LIGHT.store(has("light"), std::sync::atomic::Ordering::Relaxed);
         let scroll: f32 = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(0.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        // There is none of this here, only in the pictures of its own panel.
+        if !has("weather") {
+            (st.weather, st.github) = (None, vec![]);
+        }
         if has("12h") {
             st.cfg.general.clock = smooth_core::config::Clock::H12;
         }
@@ -143,6 +147,30 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "bar-classic" => {
+            let (order, icons) = (st.cfg.bar.icons.clone(), st.cfg.bar.icon_size);
+            st.cfg.bar = Config::classic().bar;
+            (st.cfg.bar.icons, st.cfg.bar.icon_size) = (order, icons);
+            for id in ["MSEdge", "Notes"] {
+                st.cfg.bar.launch_from(0, id);
+            }
+            let status = st.cfg.bar.zone(Island::Status);
+            for i in [Island::Input, Island::Output] {
+                st.cfg.bar.move_to(i, status.unwrap_or_default(), Some(Island::Cpu));
+            }
+            st.cfg.bar.put(Island::ShowDesktop, status);
+            let sound = &mut st.cfg.sound;
+            choose(&mut sound.outputs, "a", "Desk speakers", Some(SoundIcon::Soundbar));
+            choose(&mut sound.outputs, "b", "Headphones", Some(SoundIcon::Headphones));
+            choose(&mut sound.inputs, "m", "Desk microphone", Some(MicIcon::Microphone));
+            choose(&mut sound.inputs, "h", "Headset", Some(MicIcon::Headset));
+            (st.sound.device, st.sound.mic) = ("a".into(), "h".into());
+            let there = |id: &str| os::audio::Device { id: id.into(), name: id.into(), headphones: false };
+            (st.sound.devices, st.sound.mics) = (["a", "b"].map(there).to_vec(), ["m", "h"].map(there).to_vec());
+            let launched: Vec<String> = st.cfg.bar.launched().cloned().collect();
+            st.tasks.retain(|t| !launched.contains(&t.id));
+            return Some(vec![]);
+        }
         "bar-squares" => {
             st.cfg.bar.start_button = StartButton::Squares;
             return Some(vec![]);
@@ -910,7 +938,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
     cfg.bar.right = vec![Island::ShowDesktop];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
@@ -1025,6 +1053,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
         stepped: None,
+        ..Default::default()
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
     let bt = |n: u128, name: &str, kind, connected, battery| os::net::Bluetooth { name: name.into(), connected, battery, kind, container: n, audio: n < 4 };

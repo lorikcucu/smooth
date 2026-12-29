@@ -19,6 +19,14 @@ macro_rules! choice {
 }
 
 choice!(
+    /// The picture of a sound output.
+    SoundIcon { Speakers, Soundbar, Headphones, Earbuds, Screen }
+);
+choice!(
+    /// The picture of a microphone.
+    MicIcon { Microphone, Headset, Webcam, Laptop }
+);
+choice!(
     /// Where on the screen the bar is. At the left and the right it stands upright.
     Edge { Bottom, Top, Left, Right }
 );
@@ -230,6 +238,8 @@ pub enum Island {
     Launcher,
     Launcher2,
     Launcher3,
+    Output,
+    Input,
 }
 
 impl Island {
@@ -252,6 +262,8 @@ impl Island {
         Island::Launcher,
         Island::Launcher2,
         Island::Launcher3,
+        Island::Output,
+        Island::Input,
     ];
     /// Tiles with apps of the user's choice, which are not among the others then.
     pub const LAUNCHERS: [Island; 3] = [Island::Launcher, Island::Launcher2, Island::Launcher3];
@@ -349,6 +361,39 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub tools: Tools,
+    pub sound: SoundCfg,
+}
+
+/// A sound output or a microphone that a button on the bar can switch to, and its picture.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Device<I> {
+    pub id: String,
+    /// What Windows called it, for while it is not there.
+    pub name: String,
+    pub icon: I,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundCfg {
+    /// In the order the button goes through them.
+    pub outputs: Vec<Device<SoundIcon>>,
+    /// The same for microphones.
+    pub inputs: Vec<Device<MicIcon>>,
+}
+/// Give a device a picture, which also puts it on the button; `None` takes it off.
+pub fn choose<I>(list: &mut Vec<Device<I>>, id: &str, name: &str, icon: Option<I>) {
+    match (list.iter().position(|o| o.id == id), icon) {
+        (Some(at), Some(i)) => list[at].icon = i,
+        (Some(at), None) => drop(list.remove(at)),
+        (None, Some(icon)) => list.push(Device { id: id.into(), name: name.into(), icon }),
+        (None, None) => {}
+    }
+}
+/// The one after the device in use, among those that are there.
+pub fn next<'a, I>(list: &'a [Device<I>], now: &str, there: impl Fn(&str) -> bool) -> Option<&'a Device<I>> {
+    let at = list.iter().position(|o| o.id == now).map_or(0, |i| i + 1);
+    (0..list.len()).map(|i| &list[(at + i) % list.len()]).find(|o| o.id != now && there(&o.id))
 }
 
 /// Something of Windows another program can stand in for.
@@ -1459,6 +1504,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             tools: section(&t, "tools"),
+            sound: section(&t, "sound"),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
         if t.get("bar").is_some_and(|b| b.get("right").is_none()) && c.bar.order.last() == Some(&Island::ShowDesktop) {
@@ -1891,6 +1937,22 @@ mod tests {
         b.put(Launcher2, None);
         assert_eq!(b.launched().collect::<Vec<_>>(), ["notes"]);
         assert_eq!(Config::parse("[[bar.launchers]]\ndistance = 9000.0\n").bar.apart(Launcher), 600.0);
+    }
+    #[test]
+    fn a_button_goes_from_device_to_device() {
+        let mut c = Config::default();
+        choose(&mut c.sound.outputs, "a", "Soundbar", Some(SoundIcon::Soundbar));
+        choose(&mut c.sound.outputs, "b", "Headphones", Some(SoundIcon::Speakers));
+        choose(&mut c.sound.outputs, "b", "Headphones", Some(SoundIcon::Headphones));
+        choose(&mut c.sound.outputs, "c", "TV", Some(SoundIcon::Screen));
+        choose(&mut c.sound.inputs, "m", "Desk", Some(MicIcon::Microphone));
+        choose(&mut c.sound.inputs, "h", "Head", Some(MicIcon::Headset));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let next = |now: &str, gone: &str| super::next(&c.sound.outputs, now, |id| id != gone).map(|o| o.id.clone());
+        assert_eq!([next("a", ""), next("c", ""), next("a", "b"), next("elsewhere", "")], [Some("b"), Some("a"), Some("c"), Some("a")].map(|o| o.map(String::from)));
+        choose(&mut c.sound.outputs, "b", "", None);
+        choose(&mut c.sound.outputs, "c", "", None);
+        assert_eq!((c.sound.outputs.len(), super::next(&c.sound.outputs, "a", |_| true)), (1, None));
     }
     #[test]
     fn a_ready_made_layout_moves_what_is_there() {

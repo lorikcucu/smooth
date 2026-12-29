@@ -261,6 +261,8 @@ pub struct App {
     pub switched: u32,
     /// Whether the audio thread keeps an eye on the microphones.
     microphones: bool,
+    /// Whether anybody wants to know which of them there are.
+    inputs: bool,
     /// What the network thread keeps an eye on.
     watched: net::Watch,
     timers: Vec<(Tick, Instant)>,
@@ -464,6 +466,7 @@ impl App {
             dirty: topic::ALL,
             switched: 0,
             microphones: false,
+            inputs: false,
             watched: Default::default(),
             timers: vec![],
             next_track: None,
@@ -574,6 +577,7 @@ impl App {
         for t in [Tick::Minute, Tick::Calendars, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.list_microphones(None);
         a.look_at_keyboard();
         a.look_for_drives();
         a.arrived();
@@ -2605,6 +2609,13 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// Which microphones there are is only asked for a button that shows them, or for the settings.
+    fn list_microphones(&mut self, panel: Option<&What>) {
+        let list = self.st.cfg.bar.zone(Island::Input).is_some() || matches!(panel, Some(What::Settings(_)));
+        if std::mem::replace(&mut self.inputs, list) != list {
+            let _ = self.to.audio.send(audio::Cmd::ListMicrophones(list));
+        }
+    }
     /// Say which of the tiles are being looked at. Nobody reads anything for the others.
     fn watch(&mut self, panel: Option<&What>) {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));
@@ -2614,6 +2625,7 @@ impl App {
         if std::mem::replace(&mut self.microphones, microphones) != microphones {
             let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
         }
+        self.list_microphones(panel);
         if std::mem::replace(&mut self.watched, net) != net {
             let _ = self.to.net.send(net::Cmd::Watch(net));
         }
@@ -3324,6 +3336,8 @@ impl App {
                 os::downloads::watch(self.link.post(Msg::Downloaded));
             }
         }
+        let open = self.panel().cloned();
+        self.list_microphones(open.as_ref());
         self.st.stash.most = Some(now.feeds.remember);
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();

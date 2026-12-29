@@ -1,12 +1,13 @@
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
+use crate::views::output::Picture;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
+use smooth_core::config::{next, Ai, AtRest, Bar, Count, DateShows, Desks, Detail, Device, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
@@ -263,7 +264,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Launcher | Island::Launcher2 | Island::Launcher3 => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Launcher | Island::Launcher2 | Island::Launcher3 | Island::Output | Island::Input => None,
     }
 }
 
@@ -622,6 +623,53 @@ fn busy(f: &mut Flow, form: Meters, glyph: char, load: Option<f32>, lately: &std
     f.add(52.0, |ui, r| curve(ui, rect(r.x, 11.0, r.w, r.h - 22.0), lately, 30, 1.6));
 }
 
+/// The outputs or microphones somebody has chosen, the one in use lit up. A click on it goes to the next, a click on
+/// another to that one.
+struct Choice<'a, I> {
+    name: &'static str,
+    list: &'a [Device<I>],
+    now: &'a str,
+    there: &'a [smooth_platform::audio::Device],
+    act: fn(String) -> Act,
+    edge: Edge,
+}
+impl<I: Picture> Choice<'_, I> {
+    fn flow(self, f: &mut Flow) {
+        let page = || Act::Open(What::Settings(Page::Sound));
+        if self.list.is_empty() {
+            return f.add(H, |ui, r| {
+                I::default().draw(ui.p, r, 19.0, ui.c.dim);
+                ui.spot(r, self.name, r.h / 2.0, page()).tip = Some(self.name.into());
+            });
+        }
+        let connected = |id: &str| self.there.iter().any(|d| d.id == id);
+        f.gap(4.0);
+        for o in self.list {
+            f.add(36.0, |ui, r| {
+                let (on, there, a) = (o.id == self.now, connected(&o.id), cell(r, self.edge, 34.0, 32.0));
+                if on {
+                    ui.p.fill(a, 16.0, ui.c.accent.alpha(0.2));
+                }
+                let col = if on {
+                    ui.c.accent
+                } else if there {
+                    ui.c.dim
+                } else {
+                    ui.c.track
+                };
+                o.icon.draw(ui.p, a, 19.0, col);
+                let to = if on { next(self.list, &o.id, connected).map(|n| n.id.clone()) } else { Some(o.id.clone()).filter(|_| there) };
+                let s = ui.spot(a, o.icon.name(), 16.0, to.map_or(Act::None, self.act));
+                s.alt = page();
+                s.role = Role::Radio(on);
+                s.detail = if there { o.name.clone() } else { tr("Not connected").into() };
+                s.tip = Some(format!("{} · {}", s.label, s.detail));
+            });
+        }
+        f.gap(4.0);
+    }
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -631,6 +679,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         i if i.apps() => return apps(f, st, ctx, i),
         Island::Tray => return tray(f, st, ctx),
         Island::Desktops => return desks(f, st),
+        Island::Output => return Choice { name: tr("Sound output"), list: &st.cfg.sound.outputs, now: &st.sound.device, there: &st.sound.devices, act: Act::Output, edge: edge(st) }.flow(f),
+        Island::Input => return Choice { name: tr("Microphone"), list: &st.cfg.sound.inputs, now: &st.sound.mic, there: &st.sound.mics, act: Act::Input, edge: edge(st) }.flow(f),
         // Nothing on it: the glass is all there is to see.
         Island::ShowDesktop => return f.gap(SLIVER),
         Island::Status => {

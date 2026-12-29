@@ -504,6 +504,19 @@ impl<'a> Painter<'a> {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
         self.arc(x, y, radius, width, 0.0, value.clamp(0.0, 1.0), col);
     }
+    /// A line with round ends through curves, each given by its two handles and its end.
+    pub fn curve(&self, from: (f32, f32), curves: &[[(f32, f32); 3]], width: f32, col: Color) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(from.0, from.1), D2D1_FIGURE_BEGIN_HOLLOW);
+            for [a, b, c] in curves {
+                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(c.0, c.1) });
+            }
+            s.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
     /// A smooth line through `values` (0..=1, in the order one reads), optionally with a soft fill below.
     pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
         if values.len() < 2 {

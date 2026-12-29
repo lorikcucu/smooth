@@ -1,5 +1,6 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
+use super::output::Picture;
 use super::welcome::mark;
 use crate::ask::{Outcome, Who};
 use crate::state::*;
@@ -28,6 +29,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Islands => (g::ISLANDS, tr("Islands")),
         Page::Apps => (g::APPS, tr("Apps and windows")),
         Page::Launcher => (g::PIN, tr("Launcher")),
+        Page::Sound => (g::SPEAKER, tr("Sound")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Quick => (g::SLIDERS, tr("Quick settings")),
         Page::Search => (g::SEARCH, tr("Start and search")),
@@ -250,6 +252,40 @@ impl List<'_, '_, '_> {
             }
         }
     }
+    /// A picture for each output or microphone, those that are gone at the end.
+    fn devices<I: Picture>(&mut self, there: &[smooth_platform::audio::Device], chosen: &[Device<I>], of: fn(&mut Config) -> &mut Vec<Device<I>>) {
+        for d in there {
+            self.device_icon(&d.id, &d.name, "", chosen.iter().find(|o| o.id == d.id).map(|o| o.icon), of);
+        }
+        for o in chosen.iter().filter(|o| !there.iter().any(|d| d.id == o.id)) {
+            self.device_icon(&o.id, &o.name, tr("Not connected"), Some(o.icon), of);
+        }
+    }
+    /// A picture for one of them, or none to leave it alone.
+    fn device_icon<I: Picture>(&mut self, id: &str, name: &str, sub: &str, now: Option<I>, of: fn(&mut Config) -> &mut Vec<Device<I>>) {
+        let all: Vec<Option<I>> = [None].into_iter().chain(I::EACH.iter().copied().map(Some)).collect();
+        let w = all.len() as f32 * 41.0;
+        let Some(q) = self.row(name, sub, w) else { return };
+        let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
+        let c = self.ui.c;
+        self.ui.p.fill(r, 12.0, c.well);
+        for (i, cell) in all.iter().zip(r.inset(3.0, 3.0).columns(all.len(), 3.0)) {
+            let on = *i == now;
+            if on {
+                self.ui.p.fill(cell, 9.5, c.raised);
+            }
+            let col = if on { c.text } else { c.faint };
+            match i {
+                Some(i) => i.draw(self.ui.p, cell, 18.0, col),
+                None => self.ui.p.icon(g::HIDE, cell, 14.0, col),
+            }
+            let (id, name, i) = (id.to_string(), name.to_string(), *i);
+            let label = i.map_or(tr("Off"), I::name);
+            let detail = name.clone();
+            let s = self.ui.spot(cell, label, 9.5, Act::Set(Rc::new(move |c| choose(of(c), &id, &name, i))));
+            (s.role, s.detail, s.tip) = (Role::Radio(on), detail, Some(label.into()));
+        }
+    }
     fn note(&mut self, s: &str) {
         if self.find.is_some() {
             return;
@@ -325,6 +361,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
         Island::Launcher | Island::Launcher2 | Island::Launcher3 => tr("Launcher"),
+        Island::Output => tr("Sound output"),
+        Island::Input => tr("Microphone"),
     }
 }
 
@@ -477,7 +515,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         ],
         Page::Keys => &["general.win_key", "general.alt_tab", "general.media_keys", "general.clips_key", "general.search_key", "switcher.same_app"],
         Page::Ai => &["ai.t3", "ai.claude", "ai.codex", "ai.ask_claude", "ai.ask_codex", "ai.orca", "ai.number", "ai.both", "ai.count", "ai.detail", "ai.grouped", "ai.warn"],
-        Page::Launcher => &[],
+        Page::Launcher | Page::Sound => &[],
         Page::Feeds => &[],
         Page::Privacy => &["feeds.clipboard", "feeds.skip_secrets", "feeds.forget_days", "feeds.remember"],
         Page::About => &[],
@@ -496,7 +534,7 @@ fn rows(l: &mut List, p: Page) {
     let (what, keys) = reset(p);
     let cfg = &l.ui.st.cfg;
     // While something is looked for this is done for every page, and then only what is found is worth the time.
-    if l.find.is_some() || cfg.reset(&keys) != *cfg {
+    if !keys.is_empty() && (l.find.is_some() || cfg.reset(&keys) != *cfg) {
         l.a.cut_top(8.0);
         l.button(what, tr("What you pinned, hid or named stays"), tr("Reset"), Act::Open(What::Menu(Menu::Reset(p))));
     }
@@ -509,6 +547,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Islands => islands(l),
         Page::Apps => apps(l),
         Page::Launcher => launcher(l),
+        Page::Sound => sound(l),
         Page::Home => home(l),
         Page::Quick => quick(l),
         Page::Search => search(l),
@@ -943,6 +982,27 @@ fn launcher(l: &mut List) {
             for id in &this.apps {
                 l.button(&st.app_name(id), "", tr("Remove"), super::menu::remove(i, id));
             }
+        }
+    }
+}
+
+/// The devices the buttons on the bar go through.
+fn sound(l: &mut List) {
+    let st = l.ui.st;
+    let cfg = &st.cfg;
+    for i in [Island::Output, Island::Input] {
+        l.section(island_name(i));
+        let on = cfg.bar.zone(i).is_some();
+        // Next to the clock, wherever that is.
+        let act = Act::Set(Rc::new(move |c: &mut Config| c.bar.put(i, c.bar.zone(Island::Status).filter(|_| !on))));
+        let sub = if on { l.room(i) } else { "" };
+        l.switch(tr("Show this island"), sub, on, act);
+        if i == Island::Output {
+            l.note(tr("Give an icon to each output the button should switch between."));
+            l.devices(&st.sound.devices, &cfg.sound.outputs, |c| &mut c.sound.outputs);
+        } else {
+            l.note(tr("Give an icon to each microphone the button should switch between."));
+            l.devices(&st.sound.mics, &cfg.sound.inputs, |c| &mut c.sound.inputs);
         }
     }
 }
@@ -1391,6 +1451,8 @@ mod tests {
             "bar.by_tray",
             "bar.tray_hidden",
             "bar.launchers",
+            "sound.outputs",
+            "sound.inputs",
             "pill.words",
             "pill.quiet",
             "search.own",
