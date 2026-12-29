@@ -873,8 +873,8 @@ impl Bar {
             s.without.retain(|i| *i != Island::Pill);
         }
         self.screens.retain(|_, s| *s != OnScreen::default());
-        let (pins, hidden, start) = (&self.pins, &self.hidden_apps, &self.start_pins);
-        self.profiles.retain(|id, _| pins.iter().flatten().chain(hidden).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id)));
+        let (pins, hidden, start, launchers) = (&self.pins, &self.hidden_apps, &self.start_pins, &self.launchers);
+        self.profiles.retain(|id, _| pins.iter().flatten().chain(hidden).chain(launchers.iter().flat_map(|l| &l.apps)).any(|p| p == id) || start.as_ref().is_some_and(|s| s.contains(id)));
         for keys in [&mut self.tray_pins, &mut self.tray_order, &mut self.tray_hidden] {
             let mut seen = std::collections::HashSet::new();
             *keys = keys.iter().map(|k| lasting(k)).filter(|k| seen.insert(k.clone())).collect();
@@ -1798,6 +1798,8 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.pins = Some(vec![]);
         assert!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.profiles.is_empty(), "nobody needs it any more");
+        c.bar.launch_from(0, "a");
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()).bar.profiles.len(), 1, "a launcher does");
     }
 
     #[test]

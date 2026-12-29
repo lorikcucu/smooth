@@ -114,9 +114,9 @@ pub struct Touching {
 /// How long what a finger has called stays without another touch: the bar from the edge, a panel that takes no keyboard.
 pub const RESTS: Duration = Duration::from_secs(4);
 
-/// Pointer travel that turns a click into a drag.
 /// How far beside a launcher its app has to be before the launcher follows.
 const PULL: f32 = 22.0;
+/// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
 /// How long an app rests on another one before the folder of the two shows.
 const GROUP_DELAY: u64 = 220;

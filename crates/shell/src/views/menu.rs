@@ -55,9 +55,14 @@ fn launchers(st: &State, id: &str) -> Vec<Option<Item>> {
     let many = on.len() > 1;
     on.retain(|n| !shown(n) || !bar.launcher(*n).apps.iter().any(|a| a == id));
     let line = |n: usize| {
-        let id = id.to_string();
+        // A profile of a browser has no shortcut that would know what to start.
+        let (id, profile) = (id.to_string(), st.profile(id).cloned());
         let label = if many { format!("{} {}", tr("Add to launcher"), n + 1) } else { tr("Add to launcher").into() };
-        Some(Item { glyph: g::ADD, label, act: Act::Set(std::rc::Rc::new(move |c: &mut Config| c.bar.launch_from(n, &id))), bad: false })
+        let add = move |c: &mut Config| {
+            c.bar.launch_from(n, &id);
+            c.bar.profiles.extend(profile.clone().map(|p| (id.clone(), p)));
+        };
+        Some(Item { glyph: g::ADD, label, act: Act::Set(std::rc::Rc::new(add)), bad: false })
     };
     on.into_iter().map(line).collect()
 }

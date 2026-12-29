@@ -3408,7 +3408,12 @@ impl App {
             self.watch_sources();
             self.after(Tick::Limits, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps || was.bar.always_show != now.bar.always_show || was.bar.recent != now.bar.recent || was.bar.launched().ne(now.bar.launched()) {
+        if was.bar.pins != now.bar.pins
+            || was.bar.hidden_apps != now.bar.hidden_apps
+            || was.bar.always_show != now.bar.always_show
+            || was.bar.recent != now.bar.recent
+            || was.bar.launched().ne(now.bar.launched())
+        {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
