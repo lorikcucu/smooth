@@ -506,10 +506,11 @@ impl<'a> Painter<'a> {
     }
     /// A line with round ends through curves, each given by its two handles and its end.
     pub fn curve(&self, from: (f32, f32), curves: &[[(f32, f32); 3]], width: f32, col: Color) {
+        let at = |p: (f32, f32)| v2(self.at_x(p.0), p.1);
         let g = self.path(|s| unsafe {
-            s.BeginFigure(v2(from.0, from.1), D2D1_FIGURE_BEGIN_HOLLOW);
+            s.BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
             for [a, b, c] in curves {
-                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v2(a.0, a.1), point2: v2(b.0, b.1), point3: v2(c.0, c.1) });
+                s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: at(*a), point2: at(*b), point3: at(*c) });
             }
             s.EndFigure(D2D1_FIGURE_END_OPEN);
         });
