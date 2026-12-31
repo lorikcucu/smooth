@@ -468,13 +468,17 @@ fn symbols(st: &State) -> Vec<Symbol> {
     ];
     all.into_iter().filter(|(s, there)| *there && st.cfg.status.shows(*s)).map(|(s, _)| s).collect()
 }
-/// Is there always one of them to click on? What is only in use now and then does not count.
+/// Is there always one of them to click on? What is only in use now and then does not count, and the sound has a panel of
+/// its own.
 pub fn opens_quick(st: &State) -> bool {
-    symbols(st).iter().any(|s| !matches!(s, Symbol::Microphone | Symbol::Camera))
+    symbols(st).iter().any(|s| matches!(s, Symbol::Network | Symbol::Battery))
 }
-/// What they say, in words.
+/// What those that open the quick settings say.
 pub fn status(st: &State) -> Vec<String> {
-    let words = |s: &Symbol| match s {
+    symbols(st).into_iter().filter(|s| *s != Symbol::Sound).filter_map(|s| symbol_says(st, s)).collect()
+}
+fn symbol_says(st: &State, s: Symbol) -> Option<String> {
+    match s {
         Symbol::Microphone => Some(tr("{} is listening").replace("{}", &st.app_name(st.in_use.microphone.first()?))),
         Symbol::Camera => Some(pair(tr("Camera in use"), st.app_name(st.in_use.camera.first()?))),
         Symbol::Network if st.net.flight => Some([tr("Airplane mode"), &st.net.name].join(" ").trim_end().to_string()),
@@ -484,8 +488,7 @@ pub fn status(st: &State) -> Vec<String> {
         Symbol::Sound => Some(format!("{} {}", tr("Volume"), percent(st.sound.volume))),
         Symbol::Battery => st.battery.as_ref().map(|b| smooth_core::i18n::percent(b.percent) + comma() + &super::quick::battery(b)),
         _ => None,
-    };
-    symbols(st).iter().filter_map(words).collect()
+    }
 }
 
 /// The pinned icons, and how many of them a screen has room for. Without the arrow one place is for the number of the others.
@@ -728,7 +731,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                 });
             }
-            let shown = symbols(st);
+            let (sound, shown): (Vec<_>, Vec<_>) = symbols(st).into_iter().partition(|s| *s == Symbol::Sound);
             if !shown.is_empty() {
                 let words = status(st);
                 chunk(f, tr("Quick settings"), words.join(comma()), Some(words.join(" · ")), Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
@@ -742,7 +745,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             // Wi-Fi can stay on in airplane mode, and then nothing else would tell.
                             (Symbol::Network, _) if st.net.flight => f.icon(g::AIRPLANE, 15.0, c.text),
                             (Symbol::Network, _) => f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim }),
-                            (Symbol::Sound, _) => f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text }),
                             (Symbol::Battery, Some(b)) => {
                                 f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
                                 let low = b.percent <= Status::LOW && !b.plugged;
@@ -759,6 +761,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             _ => {}
                         }
                     }
+                });
+            }
+            if !sound.is_empty() {
+                let (name, loud) = (tr("Volume mixer"), if st.sound.muted { tr("Muted").to_string() } else { percent(st.sound.volume) });
+                chunk(f, name, symbol_says(st, Symbol::Sound).unwrap_or_default(), Some(format!("{name} · {loud}")), Act::Toggle(What::Quick(Quick::Sound)), &mut |f| {
+                    f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
                 });
             }
             // All of a date in numbers is too long for an upright bar.
@@ -1033,14 +1041,19 @@ fn place(r: Rect, icon: f32, edge: Edge) -> Rect {
     let (x, y) = edge.inward((icon / 2.0 + 6.0 - edge.turn((r.w, r.h)).1 / 2.0).max(1.0));
     rect(r.cx() - icon / 2.0 + x, r.cy() - icon / 2.0 + y, icon, icon)
 }
+/// What lights up around an icon of that size when it is pointed at. It takes in the mark too, and leaves the next one alone.
+fn halo(slot: Rect, edge: Edge, icon: f32, title: f32) -> Rect {
+    let size = ((icon + 10.0) / 2.0).ceil() * 2.0;
+    cell(slot, edge, size.clamp(38.0, SLOT) + title, size.clamp(38.0, H))
+}
 /// The place of a mark that begins there along the bar. Icons grow away from the edge of the screen, so it is on the side
 /// of the edge.
 fn mark(r: Rect, edge: Edge, from: f32, len: f32) -> Rect {
     match edge {
-        Edge::Bottom => rect(from, r.bottom() - 6.0, len, 3.4),
-        Edge::Top => rect(from, r.y + 2.6, len, 3.4),
-        Edge::Left => rect(r.x + 2.6, from, 3.4, len),
-        Edge::Right => rect(r.right() - 6.0, from, 3.4, len),
+        Edge::Bottom => rect(from, r.bottom() - 4.0, len, 3.0),
+        Edge::Top => rect(from, r.y + 1.0, len, 3.0),
+        Edge::Left => rect(r.x + 1.0, from, 3.0, len),
+        Edge::Right => rect(r.right() - 4.0, from, 3.0, len),
     }
 }
 
@@ -1083,7 +1096,7 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
 /// The apps that are open or pinned, or those of one launcher.
 fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
     let (c, edge) = (f.c, edge(st));
-    let icon = st.cfg.bar.icon_size;
+    let size = st.cfg.bar.icon_size;
     let own = of.launcher();
     let title = if own.is_some() { 0.0 } else { titles(st, ctx).0 };
     f.gap(5.0);
@@ -1091,7 +1104,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
     if own.is_some() && tasks.is_empty() {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::ADD, r, 14.0, c.dim);
-            let s = ui.spot(cell(r, edge, 36.0, 32.0), tr("Launcher"), 11.0, Act::Open(What::Settings(Page::Launcher)));
+            let s = ui.spot(halo(r, edge, size, 0.0), tr("Launcher"), 11.0, Act::Open(What::Settings(Page::Launcher)));
             s.tip = Some(tr("Right-click an app to add it here").into());
         });
     }
@@ -1099,13 +1112,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
     let start = st.cfg.bar.start_button;
     if own.is_none() && (start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty()) {
         f.add(SLOT, |ui, r| {
-            let a = cell(r, edge, 36.0, 32.0);
+            let a = halo(r, edge, size, 0.0);
             let draw = match start {
                 StartButton::Squares => Drawn::Squares,
                 StartButton::Picture => st.cfg.bar.icons.get(START).and_then(|p| st.icon(p)).map_or(Drawn::Mark, |b| Drawn::Icon(b, 1.0)),
                 _ => Drawn::Mark,
             };
-            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, badge: None, magnify: true });
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(size, size), draw, badge: None, magnify: true });
             let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::System));
             s.pic = Some(START.into());
@@ -1128,7 +1141,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
             }
             let alert = st.alert(t);
             let open = if t.windows.is_empty() || key != t.id { String::new() } else { comma().to_string() + &plural(t.windows.len() as u64, "window", "windows") };
-            let s = ui.spot(cell(all, edge, SLOT + title - 4.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            let s = ui.spot(halo(all, edge, size, title), &format!("{name}{open}"), 11.0, act);
             s.alt = menu;
             let progress = st.progress(t);
             let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
@@ -1142,14 +1155,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
                 _ if alert => tr("Wants your attention").into(),
                 _ => String::new(),
             };
-            let icon = place(r, icon, edge);
+            let icon = place(r, size, edge);
             let draw = match st.app_icon(&t.id) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: own.is_none() });
             if alert {
-                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
+                ui.p.fill(halo(r, edge, size, 0.0), 11.0, c.warn.alpha(0.22));
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -1188,13 +1201,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, of: Island) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(halo(r, edge, size, 0.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     if st.cfg.bar.recycle_bin && own.is_none() {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::DELETE, r, 18.0, c.dim);
-            let s = ui.spot(cell(r, edge, 38.0, 34.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
+            let s = ui.spot(halo(r, edge, size, 0.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
             s.alt = Act::Open(What::Menu(Menu::RecycleBin));
             s.tip = st.cfg.bar.labels.then(|| tr("Recycle Bin").into());
         });
@@ -1970,6 +1983,10 @@ mod tests {
                 let (icon, dot) = (edge.seat(on, icon), edge.seat(on, dot));
                 assert!(dot.off > 0.0 && dot.far() <= icon.off + 0.01, "{edge:?} {size}: {dot:?} {icon:?}");
                 assert!(icon.off + big > icon.far(), "it grows away from the edge");
+                assert!(icon.off - dot.far() >= 2.0, "they do not touch: {edge:?} {size}: {dot:?} {icon:?}");
+                let lit = edge.seat(on, halo(slot, edge, size, 0.0));
+                assert!(lit.off <= dot.off && lit.off + 3.0 <= icon.off && lit.far() >= icon.far() + 2.0, "{edge:?} {size}: {lit:?} {icon:?}");
+                assert!(lit.len >= size + 8.0 && lit.len <= SLOT && lit.off >= 0.0 && lit.far() <= H, "{edge:?} {size}: {lit:?}");
             }
         }
     }
@@ -2038,11 +2055,15 @@ mod tests {
         let mut st = State::new(Default::default(), plain());
         st.sound.volume = 0.4;
         let says = |st: &State| status(st).join(" · ");
-        assert_eq!(says(&st), "Not connected · Volume 40%");
+        assert_eq!(says(&st), "Not connected");
+        assert_eq!(symbol_says(&st, Symbol::Sound).unwrap(), "Volume 40%");
         st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(125) });
-        assert_eq!(says(&st), "Not connected · Volume 40% · 78%, 2h 5m left");
+        assert_eq!(says(&st), "Not connected · 78%, 2h 5m left");
         (st.battery, st.sound.muted) = (None, true);
-        assert_eq!(says(&st), "Not connected · Muted");
+        assert_eq!((says(&st), symbol_says(&st, Symbol::Sound).unwrap()), ("Not connected".into(), "Muted".into()));
+        st.cfg.status.show(Symbol::Network, false);
+        assert_eq!((symbols(&st), opens_quick(&st)), (vec![Symbol::Sound], false), "the sound opens the mixer, not the quick settings");
+        st.cfg.status.show(Symbol::Network, true);
         st.net.name = "Lighthouse".into();
         st.cfg.status.show(Symbol::Sound, false);
         assert_eq!((says(&st), opens_quick(&st)), ("Lighthouse".into(), true));

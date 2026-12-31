@@ -305,6 +305,14 @@ macro_rules! picks {
     };
 }
 
+pub fn backing_name(of: Backing) -> &'static str {
+    match of {
+        Backing::Off => tr("Off"),
+        Backing::Filled => tr("When maximised"),
+        Backing::Always => tr("Always"),
+        Backing::Wallpaper => tr("Wallpaper"),
+    }
+}
 pub fn calendar_name(of: Calendar) -> &'static str {
     match of {
         Calendar::Off => tr("Off"),
@@ -734,11 +742,8 @@ fn bar(l: &mut List) {
     let layout = |to: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(to)) };
     let now = cfg.bar.layout();
     l.pick(tr("Islands"), "", &[(tr("Middle"), Layout::Middle), (tr("As in Windows"), Layout::Windows)].map(|(name, to)| (name, now == Some(to), layout(to))));
-    l.pick(
-        tr("Background behind the bar"),
-        tr("One strip of glass from side to side"),
-        picks!(cfg.bar.backing, bar.backing; tr("Off") => Backing::Off, tr("When maximised") => Backing::Filled, tr("Always") => Backing::Always),
-    );
+    let widest = Backing::ALL.iter().map(|of| l.ui.p.measure(backing_name(*of), 13.0, 600)).fold(0.0, f32::max);
+    l.select(tr("Background behind the bar"), tr("One strip of glass from side to side"), backing_name(cfg.bar.backing), widest, Menu::Backing);
     l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
     if !cfg.bar.edge.upright() {

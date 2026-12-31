@@ -82,6 +82,39 @@ fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
     Pixels { w, h, bgra: out }
 }
 
+/// A piece of the desktop, `x`, `y`, `w`, `h`, of a screen of `all` pixels. It is to lie on the real one without a seam, so it is
+/// placed more exactly than `pixels` does it.
+pub fn piece(p: &Picture, all: (u32, u32), at: [u32; 4]) -> Pixels {
+    match p {
+        Picture::File(f) => match image::load(f, all.0.max(all.1) * 2) {
+            Ok(i) if i.w > 0 && i.h > 0 => cut(&i, all, at),
+            _ => pixels(&Picture::Colour(20, 22, 30), at[2], at[3]),
+        },
+        colour => pixels(colour, at[2], at[3]),
+    }
+}
+fn cut(i: &Pixels, all: (u32, u32), [x, y, w, h]: [u32; 4]) -> Pixels {
+    let k = (all.0 as f32 / i.w as f32).max(all.1 as f32 / i.h as f32);
+    // The two pixels of the picture that one of the screen lies between, and how close it is to the second.
+    let between = |n: u32, all: u32, len: u32| {
+        let at = ((n as f32 + 0.5 - all as f32 / 2.0) / k + len as f32 / 2.0 - 0.5).clamp(0.0, (len - 1) as f32);
+        (at as usize, (at as usize + 1).min(len as usize - 1), at.fract())
+    };
+    let columns: Vec<_> = (x..x + w).map(|c| between(c, all.0, i.w)).collect();
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for r in y..y + h {
+        let (y0, y1, fy) = between(r, all.1, i.h);
+        for &(x0, x1, fx) in &columns {
+            for c in 0..4 {
+                let of = |x: usize, y: usize| i.bgra[(y * i.w as usize + x) * 4 + c] as f32;
+                let (top, bottom) = (of(x0, y0) * (1.0 - fx) + of(x1, y0) * fx, of(x0, y1) * (1.0 - fx) + of(x1, y1) * fx);
+                out.push((top * (1.0 - fy) + bottom * fy).round() as u8);
+            }
+        }
+    }
+    Pixels { w, h, bgra: out }
+}
+
 /// Reports possible wallpaper changes. Slideshow changes are not broadcast reliably, but Windows writes
 /// them to this registry key.
 pub fn watch(post: Post<()>) {
@@ -157,6 +190,23 @@ pub fn choices(max: usize) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_piece_lies_where_it_is_on_the_screen() {
+        // Every pixel tells where it is.
+        let picture = |w: u32, h: u32| Pixels { w, h, bgra: (0..h).flat_map(|y| (0..w).flat_map(move |x| [x as u8, y as u8, 0, 255])).collect() };
+        let at = |p: &Pixels, x: u32, y: u32| p.bgra[((y * p.w + x) * 4) as usize..][..2].to_vec();
+        let same = cut(&picture(100, 60), (100, 60), [0, 50, 100, 10]);
+        assert_eq!((same.w, same.h, at(&same, 0, 0), at(&same, 99, 9)), (100, 10, vec![0, 50], vec![99, 59]));
+        // Too wide for the screen: as much is missing at the left as at the right.
+        let wide = cut(&picture(100, 60), (80, 60), [0, 0, 80, 60]);
+        assert_eq!((at(&wide, 0, 0), at(&wide, 79, 59)), (vec![10, 0], vec![89, 59]));
+        // Twice the size, and a picture that is a pixel short.
+        let large = cut(&picture(50, 30), (100, 60), [0, 58, 100, 2]);
+        assert_eq!((at(&large, 0, 1), at(&large, 99, 1), at(&large, 50, 1)), (vec![0, 29], vec![49, 29], vec![25, 29]));
+        assert_eq!(cut(&picture(99, 60), (100, 60), [0, 0, 100, 60]).bgra.len(), 100 * 60 * 4);
+        let plain = piece(&Picture::Colour(1, 2, 3), (100, 60), [0, 50, 100, 10]);
+        assert_eq!((plain.w, plain.h, &plain.bgra[..4]), (100, 10, &[3, 2, 1, 255][..]));
+    }
     #[test]
     fn a_point_belongs_to_one_screen() {
         // A main screen above two others, as Windows numbers the desktop.

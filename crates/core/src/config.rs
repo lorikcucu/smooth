@@ -61,7 +61,8 @@ choice!(
 );
 choice!(
     /// Whether the bar lies on one strip of glass from side to side: never, while a window fills the screen, or always.
-    Backing { Off, Filled, Always }
+    /// `Wallpaper`: on a piece of the wallpaper instead, which looks like no strip at all, but no window shows there.
+    Backing { Off, Filled, Always, Wallpaper }
 );
 choice!(
     /// Where Alt+Tab opens.
@@ -2123,6 +2124,7 @@ mod tests {
     }
     #[test]
     fn one_bad_value_costs_one_value() {
+        assert_eq!(Config::parse("[bar]\nbacking = \"wallpaper\"\n").bar.backing, Backing::Wallpaper);
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", 100.0));
         for must in [Island::Pill, Island::Apps, Island::Status] {

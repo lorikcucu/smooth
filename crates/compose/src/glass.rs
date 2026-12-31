@@ -34,6 +34,8 @@ pub enum Backdrop {
     Live,
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
+    /// A picture at a place of its own on the overlay, of which the glass only shows its part.
+    Picture(CompositionBrush, Rect),
     Solid,
 }
 
@@ -232,7 +234,7 @@ impl Glass {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                 }
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Wallpaper(b) | Backdrop::Picture(b, _) => self.backdrop.SetBrush(b)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
@@ -247,11 +249,16 @@ impl Glass {
         }
         // The wallpaper is drawn as if the sprite were the whole screen.
         let expr = |e: &HSTRING| self.expr(e);
-        if let Backdrop::Wallpaper(_) = s.backdrop {
+        let fixed = match s.backdrop {
+            Backdrop::Wallpaper(_) => Some((Vector3::default(), self.rim.Size()?)),
+            Backdrop::Picture(_, r) => Some((Vector3 { X: r.x, Y: r.y, Z: 0.0 }, Vector2 { X: r.w, Y: r.h })),
+            Backdrop::Live | Backdrop::Solid => None,
+        };
+        if let Some((at, size)) = fixed {
             self.backdrop.StopAnimation(h!("Offset"))?;
             self.backdrop.StopAnimation(h!("Size"))?;
-            self.backdrop.SetOffset(Vector3::default())?;
-            self.backdrop.SetSize(self.rim.Size()?)?;
+            self.backdrop.SetOffset(at)?;
+            self.backdrop.SetSize(size)?;
         } else {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;

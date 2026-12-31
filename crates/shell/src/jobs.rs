@@ -13,6 +13,7 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -103,8 +104,9 @@ pub enum Msg {
     MoreLimits,
     /// The agents of a program, if they could be read, and the files that tell about them where they are not always the same.
     Agents(Maker, Option<Vec<Agent>>, Vec<PathBuf>),
-    /// The desktop picture of every screen, the accent colour of the main one, and blurred pictures for the glass.
-    Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>),
+    /// The desktop picture of every screen, the accent colour of the main one, blurred pictures for the glass, and the pieces
+    /// that lie under the bars.
+    Wallpaper(Vec<(isize, Pixels)>, Option<Color>, Vec<(isize, Pixels)>, Vec<(isize, Pixels)>),
     /// The wallpaper may have changed.
     DesktopChanged,
     Wallpapers(Vec<String>),
@@ -662,11 +664,12 @@ static LOOK: AtomicU64 = AtomicU64::new(0);
 /// The longer side of the small picture of a desktop.
 const SMALL: f32 = 480.0;
 /// `screens`: all with a bar, the main one first, as id, x, y, width, height. `blur`: whether the glass needs pictures too.
-pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: bool) {
+/// `under`: the pieces of the screens that are wanted as they are, as `x`, `y`, `w`, `h`.
+pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: bool, under: HashMap<isize, [u32; 4]>) {
     let link = link.clone();
     let turn = LOOK.fetch_add(1, SeqCst) + 1;
     thread("wallpaper", move || {
-        let (mut small, mut accent, mut blurred) = (vec![], None, vec![]);
+        let (mut small, mut accent, mut blurred, mut pieces) = (vec![], None, vec![], vec![]);
         for (id, x, y, w, h) in screens {
             let now = os::wallpaper::current(x + w / 2, y + h / 2);
             let k = SMALL / w.max(h).max(1) as f32;
@@ -680,10 +683,13 @@ pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: b
                 p.blur(9);
                 blurred.push((id, p));
             }
+            if let Some(at) = under.get(&id) {
+                pieces.push((id, os::wallpaper::piece(&now, (w.max(1) as u32, h.max(1) as u32), *at)));
+            }
         }
         // Drop the result if a newer check has started.
         if LOOK.load(SeqCst) == turn {
-            link.send(Msg::Wallpaper(small, accent, blurred));
+            link.send(Msg::Wallpaper(small, accent, blurred, pieces));
         }
     });
 }

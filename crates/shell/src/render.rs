@@ -443,6 +443,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Quick(Quick::Vpn)
         }
         "sound" => What::Quick(Quick::Sound),
+        "sound-output" => What::Quick(Quick::Output),
         "player-lyrics" => {
             sing(st);
             st.tab = Tab::Lyrics;
@@ -486,6 +487,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-calendar" => What::Menu(Menu::Calendar),
         "menu-calendars" => What::Menu(Menu::SecondCalendar),
         "menu-fonts" => What::Menu(Menu::Fonts),
+        "menu-backing" => What::Menu(Menu::Backing),
         "menu-screens" => What::Menu(Menu::Screens),
         "menu-power" => What::Menu(Menu::Power),
         "menu-bar" => What::Menu(Menu::Bar),

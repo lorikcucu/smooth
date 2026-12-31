@@ -291,7 +291,11 @@ screen.
 A bar can lie on one strip of glass from side to side, always or while a window fills the screen. The strip is exactly as high as what is
 reserved, so no line of the desktop shows between it and a maximised window. The islands on it give up glass, shadow and rim of their own
 (`Glass::bare`) and move to the middle of the strip; a panel that grows out of one has them back while it is open. Next to something full screen
-there is no strip, and without the setting it is not even built.
+there is no strip, and without the setting it is not even built. Its own rim only shows with *Clearer* borders or in a contrast theme.
+
+The strip can also be a piece of the wallpaper (`Backing::Wallpaper`, `Backdrop::Picture`), cut out in full size at the place of the bar. It has
+neither tint nor rim, and the islands keep their glass and their place (`layout::merged`). Live glass would see through it to the windows, so the
+wallpaper takes its place then.
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 

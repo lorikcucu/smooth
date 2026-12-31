@@ -10,8 +10,8 @@ use smooth_compose::painter::Shared;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
-use smooth_core::color::Color;
-use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
+use smooth_core::color::{Color, Palette};
+use smooth_core::config::{Backing, Border, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
 use smooth_core::layout::Seat;
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -57,6 +57,13 @@ pub struct Cargo {
     pub home: Rect,
     /// Where it goes when it is let go now, if anywhere.
     pub to: Option<Landing>,
+}
+
+/// Where on an island of that length a point beside it belongs: near the end, but not in its round corner. One that is too short
+/// for that has it in the middle.
+fn onto(at: f32, len: f32, inside: f32) -> f32 {
+    let side = inside.min(len / 2.0);
+    at.clamp(side, len - side)
 }
 
 /// Which island a panel grows out of, if it does.
@@ -237,6 +244,8 @@ pub struct Overlay {
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
+    /// The piece of the wallpaper that lies under the bar.
+    floor: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -330,6 +339,7 @@ impl Overlay {
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), edge.inward(-1.0))?,
             wall: None,
+            floor: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -420,8 +430,45 @@ impl Overlay {
         (x, y, RECT { left, top, right, bottom })
     }
 
-    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+    /// The part of the screen a strip can take, in pixels.
+    fn floor_place(&self) -> Rect {
+        let (all, deep) = (self.whole_screen(), (layout::DEEPEST * self.scale).ceil());
+        self.edge.place(all, Seat { at: 0.0, len: self.edge.turn(all).0, off: 0.0, deep: deep.min(self.edge.turn(all).1) })
+    }
+    /// The same as `x`, `y`, `w`, `h`.
+    pub fn under(&self) -> [u32; 4] {
+        let r = self.floor_place();
+        [r.x, r.y, r.w, r.h].map(|v| v as u32)
+    }
+    /// The strip under the islands: of the same glass, or a piece of the wallpaper with nothing on it.
+    fn lay(&self, st: &State, band: &Glass) -> Result<()> {
+        match &self.floor {
+            Some(l) if !layout::merged(st) => {
+                let clear = Color::WHITE.alpha(0.0);
+                let bare = Palette { tint: (clear, clear), rim: (clear, clear), edge: None, ..st.pal };
+                let picture = Backdrop::Picture(l.brush().cast()?, self.floor_place());
+                band.style(&GlassStyle::new(&self.gfx, picture, self.scale, (0.0, 0.0), self.edge.inward(-1.0))?, &bare)
+            }
+            // Without a line towards the windows, unless somebody has asked for clearer ones or a contrast theme draws them.
+            _ => {
+                let rim = if st.cfg.look.border == Border::Normal && st.pal.edge.is_none() { (Color::WHITE.alpha(0.0), Color::WHITE.alpha(0.0)) } else { st.pal.rim };
+                band.style(&self.style, &Palette { rim, ..st.pal })
+            }
+        }
+    }
+
+    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour. `floor`: what lies under the bar.
+    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>, floor: Option<&Rc<Bitmap>>) -> Result<()> {
+        // One from before the screen or the bar changed does not fit; the next is on its way.
+        let [_, _, w, h] = self.under();
+        self.floor = match floor.filter(|b| (b.w, b.h) == (w, h)) {
+            Some(b) => {
+                let l = self.gfx.layer()?;
+                l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+                Some(l)
+            }
+            None => None,
+        };
         let backdrop = match wall {
             _ if solid => Backdrop::Solid,
             Some(b) => {
@@ -443,7 +490,7 @@ impl Overlay {
             done = done.and(s.redo(&cx, &self.style));
         }
         if let Some(b) = &self.band {
-            b.style(&self.style, &st.pal)?;
+            self.lay(st, b)?;
         }
         self.target = None;
         if let Some((l, _)) = self.line.take() {
@@ -492,6 +539,7 @@ impl Overlay {
             Backing::Off => false,
             Backing::Filled => self.filled,
             Backing::Always => !self.kept_off,
+            Backing::Wallpaper => !self.kept_off && self.floor.is_some(),
         };
         wanted && self.side == Side::Here
     }
@@ -524,13 +572,13 @@ impl Overlay {
         let (whole, time) = (self.whole(st), motion.popover());
         if whole && self.band.is_none() {
             let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
-            b.style(&self.style, &st.pal)?;
+            self.lay(st, &b)?;
             b.flat()?;
             self.bars.Children()?.InsertAtBottom(&b.root)?;
             self.band = Some(b);
         }
         if let Some(b) = &self.band {
-            // Past the edges of the screen, so that its rim only shows towards the windows.
+            // Past the edges of the screen, so that a rim only shows towards the windows.
             b.move_to(Shape { rect: self.band_place(st, 4.0), radius: 0.0 }, None)?;
             match (whole, b.visible()) {
                 (true, false) => b.fade_in(time)?,
@@ -543,7 +591,7 @@ impl Overlay {
             for (i, s) in &self.bar {
                 // A panel, a message that reaches out of the strip and what hangs on the pointer have glass of their own.
                 let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
-                s.glass.bare(whole && flat, time)?;
+                s.glass.bare(whole && flat && layout::merged(st), time)?;
             }
         }
         Ok(())
@@ -611,7 +659,7 @@ impl Overlay {
             }
         }
         self.depth = layout::strip(st);
-        if self.whole(st) {
+        if self.whole(st) && layout::merged(st) {
             let (x, y) = edge.inward(-layout::sink(st));
             for (_, r) in places.iter_mut().filter(|p| edge.upright() || p.1.h <= views::bar::PILL_H) {
                 *r = r.offset(x, y);
@@ -1152,7 +1200,7 @@ impl Overlay {
                 // Out in the corner it is the button next to it that is meant.
                 let ((at, _), (len, deep)) = (self.edge.turn((x - f.rect.x, y - f.rect.y)), self.edge.turn((f.rect.w, f.rect.h)));
                 let inside = if self.edge.upright() { deep.min(views::bar::PILL_H) } else { deep } / 2.0;
-                let at = if (0.0..len).contains(&at) { at } else { at.clamp(inside, (len - inside).max(inside)) };
+                let at = if (0.0..len).contains(&at) { at } else { onto(at, len, inside) };
                 let r = self.edge.place((f.rect.w, f.rect.h), Seat { at, off: inside, ..Default::default() });
                 Some((r.x, r.y))
             };
@@ -1652,6 +1700,16 @@ mod tests {
             }
             // It says everything again when that is closed.
             assert_eq!(arrange(&st, &sh, &mut ctx, None, None), free);
+        }
+    }
+    #[test]
+    fn a_click_in_the_corner_meets_what_is_next_to_it() {
+        for len in [views::bar::SLIVER, 30.0, 40.0, 300.0] {
+            for at in [-40.0, -1.0, len, len + 5.0, len + 40.0] {
+                let on = onto(at, len, views::bar::H / 2.0);
+                assert!((0.0..len).contains(&on), "{len} {at}: {on}");
+                assert_eq!(on < len / 2.0, at < 0.0 && len > views::bar::H, "{len} {at}: {on}");
+            }
         }
     }
     #[test]

@@ -30,7 +30,12 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 - **Middle click on the pill** pauses the music, and another one resumes it.
 - **The pill has a minimum width,** so a song with a short name does not make it tiny, and its neighbours stay where they are.
   *Settings → Islands → Minimum width* changes it or switches it off.
-- **Show desktop** is a thin sliver in the corner, like the one Windows has.
+- **A background that stays.** *Settings → Bar → Background behind the bar → Wallpaper* puts a piece of your wallpaper under the bar, so
+  windows never show between the islands. The picture is placed as with *Fill* in Windows.
+- **The sound has an icon of its own** beside the clock, which opens a volume mixer: how loud everything is, and each app that plays.
+  The icon next to the slider leads to the speakers and headphones. The wheel over the bar there still changes the volume.
+- **Icons with room around them.** What lights up under the pointer grows with the size of the icons, and the marks of open apps lie lower.
+- **Show desktop** is a thin sliver in the corner, like the one Windows has. The corner itself belongs to it.
 - **Games in exclusive full screen.** The bar goes at once while a game has the screen and nothing is asked of Explorer, so Alt+Tab back
   into it works, however quickly you go back and forth.
 - **No network code.** The updater, weather, lyrics, online calendars, GitHub activity and AI plan limits from an address are removed.

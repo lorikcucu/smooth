@@ -3,7 +3,7 @@ use crate::state::{Pill, State, What};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Bar, Corner, Edge, Island, Zone};
+use smooth_core::config::{AtRest, Backing, Bar, Corner, Edge, Island, Zone};
 use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -15,6 +15,8 @@ const MARGIN: f32 = 8.0;
 pub fn strip(st: &State) -> f32 {
     st.cfg.bar.distance + bar::PILL_H + clear(st)
 }
+/// How deep it can get, however far the bar is from the edge.
+pub const DEEPEST: f32 = 2.0 * Bar::DISTANCE_MAX + bar::PILL_H;
 /// Between the bar and the windows there is as much space as between the bar and the edge of the screen.
 fn clear(st: &State) -> f32 {
     st.cfg.bar.distance.max(4.0)
@@ -24,6 +26,10 @@ fn clear(st: &State) -> f32 {
 pub fn more_apps(st: &State, sh: &Shared, mut ctx: Ctx) -> bool {
     islands(st, sh, &mut ctx, None);
     st.tasks_on(ctx.monitor).len() > ctx.apps
+}
+/// Whether the strip is glass of which the islands are a part. On a piece of the wallpaper they stay as they are.
+pub fn merged(st: &State) -> bool {
+    st.cfg.bar.backing != Backing::Wallpaper
 }
 /// How far the islands move towards the edge to lie in the middle of the strip, when that is one piece of glass.
 pub fn sink(st: &State) -> f32 {

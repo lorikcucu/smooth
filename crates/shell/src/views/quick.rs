@@ -1,5 +1,6 @@
 //! Quick settings: what the status island grows into.
 use super::bar::{battery_color, battery_glyph, device_color, device_glyph, net_glyph, percent, volume_glyph};
+use super::output::Picture;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Theme, Tile};
@@ -232,7 +233,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
         Quick::Tray => (PAD * 2.0 + 48.0 + every_tray(st).len().max(1) as f32 * 46.0).min(500.0),
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
+        Quick::Sound => (PAD * 2.0 + 48.0 + 50.0 + 32.0 + session_height(st)).min(620.0),
+        Quick::Output => (PAD * 2.0 + 48.0 + st.sound.devices.len().max(1) as f32 * 44.0).min(500.0),
         Quick::Power => {
             let above = if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 };
             PAD * 2.0 + 48.0 + above + 28.0 + (st.plans.len() as f32 * 42.0).min(260.0) + 44.0
@@ -271,18 +273,41 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         }
         Quick::Sound => {
             let mut a = a;
-            head(ui, &mut a, tr("Sound"), None);
+            head(ui, &mut a, tr("Volume mixer"), None);
             let st = ui.st;
-            ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)));
+            let mut line = a.cut_top(38.0);
+            output(ui, line.cut_right(38.0));
+            line.cut_right(6.0);
+            volume(ui, line);
+            a.cut_top(12.0);
+            part(ui, a.cut_top(28.0), tr("Apps"), "ms-settings:apps-volume");
+            a.cut_top(4.0);
+            ui.out.body = Some((a, session_height(st)));
+        }
+        Quick::Output => {
+            let mut a = a;
+            // Windows also has spatial sound, and an output of its own for each app.
+            let gear = rect(a.right() - 32.0, a.y + 2.0, 32.0, 32.0);
+            head_from(ui, &mut a, tr("Play through"), None, Quick::Sound);
+            settings(ui, gear, tr("Play through"), "ms-settings:sound");
+            let n = ui.st.sound.devices.len();
+            if n == 0 {
+                ui.center(tr("No output"), a, 13.0, 400, ui.c.dim);
+            } else {
+                ui.out.body = Some((a, n as f32 * 44.0));
+            }
         }
         Quick::Power => power(ui, a),
     }
 }
 
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
+    head_from(ui, a, title, switch, Quick::Main);
+}
+fn head_from(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>, back: Quick) {
     let mut h = a.cut_top(36.0);
     a.cut_top(12.0);
-    ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(Quick::Main)));
+    ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(back)));
     h.cut_left(8.0);
     if let Some((on, act)) = switch {
         ui.toggle(h.cut_right(46.0), 0.0, 12.0, on, title, act);
@@ -474,12 +499,10 @@ fn main(ui: &mut Ui, mut a: Rect) {
         level(ui, r, s.level, &percent(s.level));
         a.cut_top(10.0);
     }
-    let mut volume = a.cut_top(38.0);
-    let button = volume.cut_right(38.0);
-    volume.cut_right(6.0);
-    let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
-    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
-    level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
+    let mut line = a.cut_top(38.0);
+    let button = line.cut_right(38.0);
+    line.cut_right(6.0);
+    volume(ui, line).alt = Act::Open(What::Quick(Quick::Sound));
     a.cut_top(10.0);
 
     let label = tr("Volume mixer");
@@ -807,16 +830,13 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => {
-            // Windows also has spatial sound, and an output of its own for each app.
-            part(ui, a.cut_top(28.0), tr("Play through"), "ms-settings:sound");
+            sessions(ui, a);
+        }
+        Quick::Output => {
             for d in &st.sound.devices {
                 let r = a.cut_top(44.0).inset(0.0, 2.0);
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
             }
-            a.cut_top(12.0);
-            part(ui, a.cut_top(28.0), tr("Apps"), "ms-settings:apps-volume");
-            a.cut_top(4.0);
-            sessions(ui, a);
         }
         Quick::Power => {
             for p in &st.plans {
@@ -828,13 +848,36 @@ pub fn body(ui: &mut Ui, q: Quick) {
     }
 }
 
+/// How loud everything is together.
+fn volume<'a>(ui: &'a mut Ui, r: Rect) -> &'a mut Spot {
+    let st = ui.st;
+    let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
+    ui.slider(r, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    level(ui, r, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
+    ui.out.spots.last_mut().unwrap()
+}
+
 /// A heading with the way to the page of Windows that can do more.
 fn part(ui: &mut Ui, r: Rect, title: &str, page: &str) {
     let mut r = r.inset(4.0, 0.0);
-    let more = tr("Windows settings");
-    let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &pair(title, more), Act::Url(page.into()));
-    b.tip = Some(more.into());
+    settings(ui, r.cut_right(28.0).center(28.0, 28.0), title, page);
     ui.text(title, r, 12.5, 600, ui.c.dim);
+}
+fn settings(ui: &mut Ui, r: Rect, title: &str, page: &str) {
+    let more = tr("Windows settings");
+    let b = ui.icon_button(r, g::SETTINGS, &pair(title, more), Act::Url(page.into()));
+    b.tip = Some(more.into());
+}
+/// What the sound comes out of, by the picture somebody has chosen for it, and the way to the others.
+fn output(ui: &mut Ui, r: Rect) {
+    let st = ui.st;
+    let icon = st.cfg.sound.outputs.iter().find(|o| o.id == st.sound.device).map(|o| o.icon).unwrap_or_default();
+    let name = st.sound.devices.iter().find(|d| d.id == st.sound.device).map_or(tr("No output"), |d| &d.name);
+    ui.plate(r, r.h / 2.0, ui.c.card);
+    icon.draw(ui.p, r, 18.0, ui.c.text);
+    let s = ui.spot(r, tr("Play through"), r.h / 2.0, Act::Open(What::Quick(Quick::Output)));
+    s.detail = name.into();
+    s.tip = Some(format!("{} · {name}", tr("Play through")));
 }
 
 fn under_way(connect: bool) -> &'static str {
@@ -942,6 +985,29 @@ mod tests {
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 560.0);
+    }
+    #[test]
+    fn the_outputs_are_behind_an_icon_of_the_mixer() {
+        use crate::ui::tests::{screen, state, Easel};
+        let (mut st, ctx, easel) = (state(), screen(1080.0), Easel::new());
+        let device = |id: &str| smooth_platform::audio::Device { id: id.into(), name: format!("Name of {id}"), ..Default::default() };
+        (st.sound.devices, st.sound.device) = (vec![device("a"), device("b")], "b".into());
+        st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }];
+        let page = |q: Quick| {
+            let (w, h) = size(&st, ctx, q);
+            let top = easel.draw(&st, ctx, (w, h), |ui| draw(ui, q));
+            let (area, whole) = top.body.unwrap();
+            assert!((area.h - whole).abs() < 0.01, "{q:?} is as high as what is in it: {} {whole}", area.h);
+            let list = easel.draw(&st, ctx, (area.w, whole), |ui| body(ui, q));
+            (top.spots, list.spots)
+        };
+        let (top, list) = page(Quick::Sound);
+        assert!(top.iter().any(|s| matches!(s.act, Act::Slide(Slide::Volume))));
+        assert_eq!(top.iter().find(|s| matches!(s.act, Act::Open(What::Quick(Quick::Output)))).unwrap().detail, "Name of b");
+        assert!(list.iter().any(|s| matches!(s.act, Act::Slide(Slide::App(_)))) && !list.iter().any(|s| matches!(s.act, Act::Output(_))));
+        let (top, list) = page(Quick::Output);
+        assert!(top.iter().any(|s| matches!(s.act, Act::Open(What::Quick(Quick::Sound)))), "the way back is to the mixer");
+        assert_eq!(list.iter().map(|s| (matches!(&s.act, Act::Output(_)), matches!(s.role, Role::Radio(true)))).collect::<Vec<_>>(), [(true, false), (true, true)]);
     }
     #[test]
     fn project_opens_the_windows_chooser_and_offers_display_settings() {

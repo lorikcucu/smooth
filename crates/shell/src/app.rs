@@ -275,6 +275,8 @@ pub struct App {
     writer: store::Writer,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
+    /// The pieces of the wallpaper that lie under the bars.
+    floors: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// The files with limits of one's own.
@@ -479,6 +481,7 @@ impl App {
             writer,
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            floors: HashMap::new(),
             used_up: HashMap::new(),
             sources: vec![],
             agents: Default::default(),
@@ -1825,9 +1828,9 @@ impl App {
                     self.agents(by, now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
+            Msg::Wallpaper(small, accent, blurred, pieces) => {
                 let other = replace_pictures(&mut st.desktops, small);
-                let glass = replace_pictures(&mut self.walls, blurred);
+                let glass = replace_pictures(&mut self.walls, blurred) | replace_pictures(&mut self.floors, pieces);
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
                 if accent != st.accent || glass {
                     st.accent = accent;
@@ -1934,23 +1937,26 @@ impl App {
         !self.st.look.transparency || self.st.contrast.is_some() || self.st.cfg.look.glass == Glass::Solid
     }
     fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
+        // Live glass sees through to the windows, even where a piece of the wallpaper lies under it.
+        let blind = || !util::live_glass() || self.st.saving() || self.st.cfg.bar.backing == Backing::Wallpaper;
+        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && blind())
     }
     pub fn restyle(&mut self) {
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let _ = s.restyle(&self.st, self.motion, solid, wall, self.floors.get(&s.m.id));
         }
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
         let glass = self.wallpaper_glass();
+        let under: HashMap<_, _> = self.screens.iter().filter(|_| self.st.cfg.bar.backing == Backing::Wallpaper).map(|s| (s.m.id, s.under())).collect();
         // The accent colour needs the main screen only.
-        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
+        let n = if glass || !under.is_empty() || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
-        jobs::wallpaper(&self.link, v, glass);
+        jobs::wallpaper(&self.link, v, glass, under);
     }
 
     /// The screens that get a bar. Notes on the way which ones there are to choose from.
@@ -2590,7 +2596,9 @@ impl App {
                 return Some(s.island(island).unwrap_or_else(|| s.anchor(&self.st)));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
-            let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
+            // The sound has one of its own, unless the way there was through the others.
+            let deeper = matches!(&self.shown.panel, Some(p) if matches!(p.what, What::Quick(_)));
+            let target = if matches!(what, What::Quick(q) if q != Quick::Sound || deeper) { &What::Quick(Quick::Main) } else { &what };
             let Some(bar) = s.surface(Slot::Bar(island)).or_else(|| s.surface(Slot::Bar(Island::Pill))) else { return Some(s.anchor(&self.st)) };
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
@@ -3337,6 +3345,10 @@ impl App {
             if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
                 self.wallpaper();
             }
+            self.after(Tick::Restyle, 25);
+        }
+        if was.bar.backing != now.bar.backing {
+            self.wallpaper();
             self.after(Tick::Restyle, 25);
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || self.with_bar(&was) != self.with_bar(&now) {

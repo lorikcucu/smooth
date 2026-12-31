@@ -66,6 +66,8 @@ pub enum Quick {
     Bluetooth,
     Vpn,
     Sound,
+    /// What the sound comes out of.
+    Output,
     Power,
 }
 
@@ -92,6 +94,8 @@ pub enum Menu {
     /// The calendars to choose from, for the months and as the second one.
     Calendar,
     SecondCalendar,
+    /// What lies behind the islands.
+    Backing,
     /// The typefaces to choose from.
     Fonts,
     /// The screens to change the settings for.
