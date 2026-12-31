@@ -27,6 +27,9 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
   apps are open, and those apps leave the main tile.
 - **Sound and microphone buttons** on the bar switch between the devices you picked, each with an icon of your choice, under
   *Settings → Sound*.
+- **Sound presets.** *Settings → Sound → Use presets* puts pairs on the bar instead: one click switches the speakers and the microphone
+  together, such as the soundbar with the desk microphone, or everything to the headset. *Microphone first* turns the
+  two pictures around. Switched off, the separate buttons are back.
 - **Middle click on the pill** pauses the music, and another one resumes it.
 - **The pill has a minimum width,** so a song with a short name does not make it tiny, and its neighbours stay where they are.
   *Settings → Islands → Minimum width* changes it or switches it off.

@@ -377,10 +377,58 @@ pub struct Device<I> {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SoundCfg {
+    /// Whether the bar has the presets in place of a button for the outputs and one for the microphones.
+    pub combined: bool,
+    /// Whether the microphone comes before the output in a preset.
+    pub mic_first: bool,
     /// In the order the button goes through them.
     pub outputs: Vec<Device<SoundIcon>>,
     /// The same for microphones.
     pub inputs: Vec<Device<MicIcon>>,
+    /// Some of them in pairs.
+    pub presets: Vec<Preset>,
+}
+/// An output and a microphone that are used together, by their ids.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preset {
+    pub output: String,
+    pub input: String,
+}
+impl Preset {
+    pub fn is(&self, output: &str, input: &str) -> bool {
+        self.output == output && self.input == input
+    }
+}
+impl SoundCfg {
+    /// A pair that is no preset yet, if there is one: what is in use, or else the first of those that were chosen.
+    pub fn fresh(&self, output: &str, input: &str) -> Option<Preset> {
+        let all = || self.outputs.iter().flat_map(|o| self.inputs.iter().map(move |i| Preset { output: o.id.clone(), input: i.id.clone() })).filter(|p| !self.presets.contains(p));
+        all().find(|p| p.is(output, input)).or_else(|| all().next())
+    }
+    /// The preset after the one in use, among those whose devices are there.
+    pub fn next(&self, output: &str, input: &str, there: impl Fn(&Preset) -> bool) -> Option<&Preset> {
+        let at = self.presets.iter().position(|p| p.is(output, input)).map_or(0, |i| i + 1);
+        (0..self.presets.len()).map(|i| &self.presets[(at + i) % self.presets.len()]).find(|p| !p.is(output, input) && there(p))
+    }
+}
+impl Config {
+    /// Presets on the bar, or a button for each kind of device. The first time every output gets the microphone that is at
+    /// the same place in its list, so that the headphones find their own.
+    pub fn combine_sound(&mut self, on: bool) {
+        self.sound.combined = on;
+        if !on {
+            return;
+        }
+        if self.bar.zone(Island::Output).is_none() {
+            self.bar.put(Island::Output, self.bar.zone(Island::Input).or(self.bar.zone(Island::Status)));
+        }
+        let s = &mut self.sound;
+        if s.presets.is_empty() {
+            let mic = |n: usize| s.inputs.get(n).or(s.inputs.last());
+            s.presets = s.outputs.iter().enumerate().filter_map(|(n, o)| Some(Preset { output: o.id.clone(), input: mic(n)?.id.clone() })).collect();
+        }
+    }
 }
 /// Give a device a picture, which also puts it on the button; `None` takes it off.
 pub fn choose<I>(list: &mut Vec<Device<I>>, id: &str, name: &str, icon: Option<I>) {
@@ -2021,6 +2069,32 @@ mod tests {
         choose(&mut c.sound.outputs, "b", "", None);
         choose(&mut c.sound.outputs, "c", "", None);
         assert_eq!((c.sound.outputs.len(), super::next(&c.sound.outputs, "a", |_| true)), (1, None));
+    }
+    #[test]
+    fn a_preset_is_an_output_and_a_microphone() {
+        let mut c = Config::default();
+        c.combine_sound(true);
+        assert!(c.sound.presets.is_empty() && c.sound.fresh("a", "m").is_none(), "there is nothing to put together");
+        assert!(c.bar.zone(Island::Output).is_some(), "there is a place for them");
+        for id in ["a", "b", "c"] {
+            choose(&mut c.sound.outputs, id, id, Some(SoundIcon::Speakers));
+        }
+        for id in ["m", "h"] {
+            choose(&mut c.sound.inputs, id, id, Some(MicIcon::Microphone));
+        }
+        c.combine_sound(true);
+        let pairs = |c: &Config| c.sound.presets.iter().map(|p| p.output.clone() + &p.input).collect::<Vec<_>>();
+        assert_eq!(pairs(&c), ["am", "bh", "ch"]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        // What somebody has put together stays while it is switched off.
+        c.sound.presets.remove(2);
+        c.combine_sound(false);
+        c.combine_sound(true);
+        assert_eq!(pairs(&c), ["am", "bh"]);
+        let next = |o: &str, i: &str, gone: &str| c.sound.next(o, i, |p| p.output != gone).map(|p| p.output.clone());
+        assert_eq!([next("a", "m", ""), next("b", "h", ""), next("a", "h", ""), next("a", "m", "b")], [Some("b"), Some("a"), Some("a"), None].map(|o| o.map(String::from)));
+        let fresh = |o: &str, i: &str| c.sound.fresh(o, i).map(|p| p.output + &p.input).unwrap();
+        assert_eq!([fresh("c", "m"), fresh("a", "m")], ["cm", "ah"], "what is in use, unless it is one already");
     }
     #[test]
     fn a_ready_made_layout_moves_what_is_there() {

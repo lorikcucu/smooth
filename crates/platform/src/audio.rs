@@ -52,8 +52,8 @@ pub enum Cmd {
     /// Let hear how loud it is now.
     Chime,
     ToggleMute,
-    /// Use this output or this microphone from now on.
-    Device(String),
+    /// Use these from now on, each an output or a microphone.
+    Devices(Vec<String>),
     Session(String, f32),
     /// Change the volume of one app by hundredths.
     SessionStep(String, i32),
@@ -367,13 +367,17 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 }
             }
             match &next {
-                Cmd::Device(id) => {
+                Cmd::Devices(ids) => {
                     if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
-                        let id = HSTRING::from(id);
-                        for role in [eConsole, eMultimedia, eCommunications] {
-                            let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
+                        for id in ids.iter().map(HSTRING::from) {
+                            for role in [eConsole, eMultimedia, eCommunications] {
+                                let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
+                            }
                         }
                     }
+                    // Look again before anything is told: the output from above is the one before.
+                    next = Cmd::Refresh;
+                    continue;
                 }
                 Cmd::Watch(w) => watch = *w,
                 Cmd::WatchMicrophones(w) => listen = *w,

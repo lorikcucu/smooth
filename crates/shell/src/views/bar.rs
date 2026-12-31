@@ -7,7 +7,7 @@ use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{next, Ai, AtRest, Bar, Count, DateShows, Desks, Detail, Device, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
+use smooth_core::config::{next, Ai, AtRest, Bar, Count, DateShows, Desks, Detail, Device, DiskShows, Edge, GpuShows, Island, Marks, Meters, MicIcon, Percentage, Preset, Several, Showing, SoundIcon, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
@@ -263,7 +263,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::ShowDesktop => Some((super::settings::island_name(st, i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Launcher | Island::Launcher2 | Island::Launcher3 | Island::Output | Island::Input => None,
     }
 }
@@ -673,6 +673,69 @@ impl<I: Picture> Choice<'_, I> {
     }
 }
 
+/// Outputs and microphones in pairs, the one in use lit up. They answer to a click like the devices alone.
+fn presets(f: &mut Flow, st: &State) {
+    let (cfg, now) = (&st.cfg.sound, &st.sound);
+    let page = || Act::Open(What::Settings(Page::Sound));
+    const PICTURE: f32 = 17.0;
+    let pictures = |ui: &Ui, r: Rect, output: SoundIcon, input: MicIcon, col: Color| {
+        let (x, y) = edge(st).turn((if cfg.mic_first { -11.5 } else { 11.5 }, 0.0));
+        output.draw(ui.p, r.offset(-x, -y), PICTURE, col);
+        input.draw(ui.p, r.offset(x, y), PICTURE, col);
+    };
+    f.gap(4.0);
+    if cfg.presets.is_empty() {
+        f.add(58.0, |ui, r| {
+            pictures(ui, r, SoundIcon::default(), MicIcon::default(), ui.c.dim);
+            let name = tr("Sound presets");
+            ui.spot(r, name, r.w.min(r.h) / 2.0, page()).tip = Some(name.into());
+        });
+    }
+    let there = |p: &Preset| now.devices.iter().any(|d| d.id == p.output) && now.mics.iter().any(|d| d.id == p.input);
+    for (n, p) in cfg.presets.iter().enumerate() {
+        f.add(58.0, |ui, r| {
+            let (on, there_now, a) = (p.is(&now.device, &now.mic), there(p), cell(r, edge(st), 56.0, 32.0));
+            if on {
+                ui.p.fill(a, 16.0, ui.c.accent.alpha(0.2));
+            }
+            let col = if on {
+                ui.c.accent
+            } else if there_now {
+                ui.c.dim
+            } else {
+                ui.c.track
+            };
+            let output = cfg.outputs.iter().find(|o| o.id == p.output).map(|o| o.icon).unwrap_or_default();
+            let input = cfg.inputs.iter().find(|i| i.id == p.input).map(|i| i.icon).unwrap_or_default();
+            pictures(ui, a, output, input, col);
+            let to = if on { cfg.next(&now.device, &now.mic, there).cloned() } else { Some(p.clone()).filter(|_| there_now) };
+            let s = ui.spot(a, &preset_name(n), 16.0, to.map_or(Act::None, Act::Preset));
+            s.alt = page();
+            s.role = Role::Radio(on);
+            s.detail = preset_devices(st, p);
+            if !on && !there_now {
+                s.detail += &format!(" · {}", tr("Not connected"));
+            }
+            s.tip = Some(s.detail.clone());
+        });
+    }
+    f.gap(4.0);
+}
+pub fn preset_name(n: usize) -> String {
+    format!("{} {}", tr("Preset"), n + 1)
+}
+/// What the devices of a preset are called, also while they are not there.
+pub fn preset_devices(st: &State, p: &Preset) -> String {
+    let (cfg, now) = (&st.cfg.sound, &st.sound);
+    let name = |id: &str, there: &[smooth_platform::audio::Device], chosen: Option<&String>| {
+        there.iter().find(|d| d.id == id).map(|d| &d.name).or(chosen).map_or(tr("Not connected").to_string(), |n| n.clone())
+    };
+    let output = name(&p.output, &now.devices, cfg.outputs.iter().find(|o| o.id == p.output).map(|o| &o.name));
+    let input = name(&p.input, &now.mics, cfg.inputs.iter().find(|i| i.id == p.input).map(|i| &i.name));
+    let (first, second) = if cfg.mic_first { (input, output) } else { (output, input) };
+    format!("{first} · {second}")
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -682,6 +745,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         i if i.apps() => return apps(f, st, ctx, i),
         Island::Tray => return tray(f, st, ctx),
         Island::Desktops => return desks(f, st),
+        Island::Output if st.cfg.sound.combined => return presets(f, st),
         Island::Output => return Choice { name: tr("Sound output"), list: &st.cfg.sound.outputs, now: &st.sound.device, there: &st.sound.devices, act: Act::Output, edge: edge(st) }.flow(f),
         Island::Input => return Choice { name: tr("Microphone"), list: &st.cfg.sound.inputs, now: &st.sound.mic, there: &st.sound.mics, act: Act::Input, edge: edge(st) }.flow(f),
         // Nothing on it: the glass is all there is to see.
@@ -1814,6 +1878,44 @@ mod tests {
         assert!(matches!(whole(&st, Island::ShowDesktop, 0), Some((_, Act::ShowDesktop))));
     }
 
+    #[test]
+    fn a_preset_switches_both_devices() {
+        use super::*;
+        use crate::ui::tests::{screen, Easel};
+        use smooth_core::config::choose;
+        let (ctx, easel, sh) = (screen(1080.0), Easel::new(), smooth_compose::Gfx::fonts().unwrap());
+        let mut st = State::new(Default::default(), plain());
+        choose(&mut st.cfg.sound.outputs, "a", "Soundbar", Some(SoundIcon::Soundbar));
+        choose(&mut st.cfg.sound.outputs, "b", "Headphones", Some(SoundIcon::Headphones));
+        choose(&mut st.cfg.sound.inputs, "m", "Desk", Some(MicIcon::Microphone));
+        choose(&mut st.cfg.sound.inputs, "h", "Headset", Some(MicIcon::Headset));
+        let device = |id: &str| smooth_platform::audio::Device { id: id.into(), name: id.to_uppercase(), ..Default::default() };
+        (st.sound.devices, st.sound.mics) = (vec![device("a"), device("b")], vec![device("m"), device("h")]);
+        (st.sound.device, st.sound.mic) = ("a".into(), "m".into());
+        st.cfg.bar.put(Island::Output, Some(smooth_core::config::Zone::Right));
+        st.cfg.bar.put(Island::Input, Some(smooth_core::config::Zone::Right));
+        let spots = |st: &State| easel.draw(st, ctx, size(st, &sh, ctx, Island::Output), |ui| draw(ui, Island::Output)).spots;
+        let to = |s: &Spot| if let Act::Preset(p) = &s.act { p.output.clone() + &p.input } else { String::new() };
+        assert!(spots(&st).iter().all(|s| matches!(s.act, Act::Output(_))), "each has its own button until somebody asks for presets");
+        assert!(st.islands_on(ctx.monitor).any(|i| i == Island::Input));
+
+        st.cfg.combine_sound(true);
+        assert!(!st.islands_on(ctx.monitor).any(|i| i == Island::Input), "the microphones are in the presets");
+        let all = spots(&st);
+        assert_eq!(all.iter().map(|s| (to(s), matches!(s.role, Role::Radio(true)))).collect::<Vec<_>>(), [("bh".into(), true), ("bh".into(), false)]);
+        assert_eq!(all[0].detail, "A · M");
+        st.cfg.sound.mic_first = true;
+        let turned = spots(&st);
+        assert_eq!((turned[0].detail.as_str(), to(&turned[1])), ("M · A", "bh".into()), "only the order is another one");
+        // One device alone does not make a preset.
+        st.sound.mic = "h".into();
+        assert!(spots(&st).iter().all(|s| matches!(s.role, Role::Radio(false))));
+        st.sound.mics.pop();
+        assert_eq!(spots(&st).iter().map(to).collect::<Vec<_>>(), ["am", ""], "without its microphone it cannot be used");
+
+        st.cfg.combine_sound(false);
+        assert!(st.islands_on(ctx.monitor).any(|i| i == Island::Input) && spots(&st).iter().all(|s| matches!(s.act, Act::Output(_))));
+    }
     #[test]
     fn the_pill_keeps_its_width_while_the_volume_is_turned() {
         use super::*;

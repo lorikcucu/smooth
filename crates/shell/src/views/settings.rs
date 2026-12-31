@@ -286,6 +286,55 @@ impl List<'_, '_, '_> {
             (s.role, s.detail, s.tip) = (Role::Radio(on), detail, Some(label.into()));
         }
     }
+    /// Which output and which microphone belong together, by the pictures they were given.
+    fn preset(&mut self, n: usize, p: &Preset) {
+        let st = self.ui.st;
+        let cfg = &st.cfg.sound;
+        let name = super::bar::preset_name(n);
+        let wide = |n: usize| n as f32 * 41.0;
+        let (outputs, inputs) = (wide(cfg.outputs.len()), wide(cfg.inputs.len()));
+        let Some(mut q) = self.row(&name, &super::bar::preset_devices(st, p), outputs + inputs + 10.0 + 38.0) else { return };
+        let gone = Act::Set(Rc::new(move |c: &mut Config| {
+            if n < c.sound.presets.len() {
+                c.sound.presets.remove(n);
+            }
+        }));
+        self.ui.icon_button(q.cut_right(28.0).center(28.0, 28.0), g::DELETE, tr("Remove"), gone).detail = name.clone();
+        q.cut_right(10.0);
+        let (last, first) = if cfg.mic_first { (outputs, inputs) } else { (inputs, outputs) };
+        let last = q.cut_right(last).center(last, 34.0);
+        q.cut_right(10.0);
+        let first = q.cut_right(first).center(first, 34.0);
+        let (output, input) = if cfg.mic_first { (last, first) } else { (first, last) };
+        self.members(input, &cfg.inputs, &p.input, move |c, id| {
+            if let Some(p) = c.sound.presets.get_mut(n) {
+                p.input = id;
+            }
+        });
+        self.members(output, &cfg.outputs, &p.output, move |c, id| {
+            if let Some(p) = c.sound.presets.get_mut(n) {
+                p.output = id;
+            }
+        });
+    }
+    /// One of the devices somebody has chosen.
+    fn members<I: Picture>(&mut self, r: Rect, chosen: &[Device<I>], now: &str, set: impl Fn(&mut Config, String) + Copy + 'static) {
+        if chosen.is_empty() {
+            return;
+        }
+        let c = self.ui.c;
+        self.ui.p.fill(r, 12.0, c.well);
+        for (d, cell) in chosen.iter().zip(r.inset(3.0, 3.0).columns(chosen.len(), 3.0)) {
+            let on = d.id == now;
+            if on {
+                self.ui.p.fill(cell, 9.5, c.raised);
+            }
+            d.icon.draw(self.ui.p, cell, 18.0, if on { c.text } else { c.faint });
+            let id = d.id.clone();
+            let s = self.ui.spot(cell, &d.name, 9.5, Act::Set(Rc::new(move |c| set(c, id.clone()))));
+            (s.role, s.tip) = (Role::Radio(on), Some(d.name.clone()));
+        }
+    }
     fn note(&mut self, s: &str) {
         if self.find.is_some() {
             return;
@@ -351,8 +400,9 @@ pub fn details() -> [(Detail, &'static str); 5] {
     [(Detail::Rings, tr("Only rings")), (Detail::Apart, tr("A ring for each account")), (Detail::Numbers, tr("Numbers")), (Detail::Marks, tr("Symbols too")), (Detail::Names, tr("Names too"))]
 }
 
-pub fn island_name(i: Island) -> &'static str {
+pub fn island_name(st: &State, i: Island) -> &'static str {
     match i {
+        Island::Output if st.cfg.sound.combined => tr("Sound presets"),
         Island::Status => tr("Clock and status"),
         Island::Tray => tr("Tray icons"),
         Island::Desktops => tr("Virtual desktops"),
@@ -752,6 +802,11 @@ fn bar(l: &mut List) {
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
 }
 
+/// Whether an island is part of another one: the presets have the microphones in them.
+fn within(cfg: &Config, i: Island) -> bool {
+    cfg.sound.combined && i == Island::Input
+}
+
 fn islands(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -760,7 +815,7 @@ fn islands(l: &mut List) {
             return;
         }
         l.section(tr("On the bar of this screen"));
-        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray())) {
+        for i in cfg.bar.islands().filter(|i| *i != Island::Pill && (*i != Island::Tray || cfg.bar.has_tray()) && !within(cfg, *i)) {
             let (on, key) = (cfg.bar.is_on(i, &key), key.clone());
             let act = Act::Set(Rc::new(move |c: &mut Config| {
                 c.bar.on_screen(&key, |s| {
@@ -770,7 +825,7 @@ fn islands(l: &mut List) {
             }));
             let here = st.only().is_some_and(|d| d.monitor == l.ui.ctx.monitor);
             let sub = if here { l.room(i) } else { "" };
-            l.switch(island_name(i), sub, on, act);
+            l.switch(island_name(st, i), sub, on, act);
         }
         return;
     }
@@ -799,9 +854,10 @@ fn islands(l: &mut List) {
             .collect();
         match i {
             Island::Tray if !cfg.bar.has_tray() => {}
+            i if within(cfg, i) => {}
             _ => {
                 let sub = l.room(i);
-                l.pick(island_name(i), sub, &places)
+                l.pick(island_name(st, i), sub, &places)
             }
         }
         if i == Island::Disk && now.is_some() {
@@ -868,7 +924,7 @@ fn islands(l: &mut List) {
         c.bar.tray_arrow ^= true;
         c.bar.place_tray();
     });
-    l.section(island_name(Island::Status));
+    l.section(island_name(st, Island::Status));
     let symbol = |l: &mut List, name: &str, s: Symbol| {
         let on = cfg.status.shows(s);
         l.switch(name, "", on, Act::Set(Rc::new(move |c| c.status.show(s, !on))));
@@ -1000,13 +1056,32 @@ fn launcher(l: &mut List) {
 fn sound(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    let combined = cfg.sound.combined;
+    l.section(tr("Sound presets"));
+    let crowded = if combined && cfg.bar.zone(Island::Output).is_some() { l.room(Island::Output) } else { "" };
+    let sub = if crowded.is_empty() { tr("One click switches the sound output and the microphone together") } else { crowded };
+    l.toggle(tr("Use presets"), sub, combined, |c| c.combine_sound(!c.sound.combined));
+    if combined {
+        l.toggle(tr("Microphone first"), "", cfg.sound.mic_first, |c| c.sound.mic_first ^= true);
+        for (n, p) in cfg.sound.presets.iter().enumerate() {
+            l.preset(n, p);
+        }
+        if let Some(p) = cfg.sound.fresh(&st.sound.device, &st.sound.mic) {
+            l.button(tr("Another preset"), "", tr("Add"), Act::Set(Rc::new(move |c| c.sound.presets.push(p.clone()))));
+        } else if cfg.sound.presets.is_empty() {
+            l.note(tr("Give an icon to an output and a microphone first."));
+        }
+    }
     for i in [Island::Output, Island::Input] {
-        l.section(island_name(i));
-        let on = cfg.bar.zone(i).is_some();
-        // Next to the clock, wherever that is.
-        let act = Act::Set(Rc::new(move |c: &mut Config| c.bar.put(i, c.bar.zone(Island::Status).filter(|_| !on))));
-        let sub = if on { l.room(i) } else { "" };
-        l.switch(tr("Show this island"), sub, on, act);
+        l.section(if i == Island::Output { tr("Sound output") } else { tr("Microphone") });
+        // The presets are there instead.
+        if !combined {
+            let on = cfg.bar.zone(i).is_some();
+            // Next to the clock, wherever that is.
+            let act = Act::Set(Rc::new(move |c: &mut Config| c.bar.put(i, c.bar.zone(Island::Status).filter(|_| !on))));
+            let sub = if on { l.room(i) } else { "" };
+            l.switch(tr("Show this island"), sub, on, act);
+        }
         if i == Island::Output {
             l.note(tr("Give an icon to each output the button should switch between."));
             l.devices(&st.sound.devices, &cfg.sound.outputs, |c| &mut c.sound.outputs);
@@ -1464,8 +1539,11 @@ mod tests {
             "bar.by_tray",
             "bar.tray_hidden",
             "bar.launchers",
+            "sound.combined",
+            "sound.mic_first",
             "sound.outputs",
             "sound.inputs",
+            "sound.presets",
             "pill.words",
             "pill.quiet",
             "search.own",

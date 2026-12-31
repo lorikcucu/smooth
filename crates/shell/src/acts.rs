@@ -596,12 +596,18 @@ impl App {
             }
             Act::Output(id) => {
                 self.st.sound.device.clone_from(&id);
-                let _ = self.to.audio.send(audio::Cmd::Device(id));
+                let _ = self.to.audio.send(audio::Cmd::Devices(vec![id]));
                 self.dirty |= topic::SOUND;
             }
             Act::Input(id) => {
                 self.st.sound.mic.clone_from(&id);
-                let _ = self.to.audio.send(audio::Cmd::Device(id));
+                let _ = self.to.audio.send(audio::Cmd::Devices(vec![id]));
+                self.dirty |= topic::SOUND;
+            }
+            Act::Preset(p) => {
+                self.st.sound.device.clone_from(&p.output);
+                self.st.sound.mic.clone_from(&p.input);
+                let _ = self.to.audio.send(audio::Cmd::Devices(vec![p.output, p.input]));
                 self.dirty |= topic::SOUND;
             }
             Act::Mixer => {

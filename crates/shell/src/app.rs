@@ -2655,7 +2655,8 @@ impl App {
     }
     /// Which microphones there are is only asked for a button that shows them, or for the settings.
     fn list_microphones(&mut self, panel: Option<&What>) {
-        let list = self.st.cfg.bar.zone(Island::Input).is_some() || matches!(panel, Some(What::Settings(_)));
+        let island = if self.st.cfg.sound.combined { Island::Output } else { Island::Input };
+        let list = self.st.cfg.bar.zone(island).is_some() || matches!(panel, Some(What::Settings(_)));
         if std::mem::replace(&mut self.inputs, list) != list {
             let _ = self.to.audio.send(audio::Cmd::ListMicrophones(list));
         }

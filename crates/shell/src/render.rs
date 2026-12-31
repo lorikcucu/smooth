@@ -136,6 +136,18 @@ fn sing(st: &mut State) {
         t.position = 89.0;
     }
 }
+/// Two outputs and two microphones, all of them with a picture.
+fn devices(st: &mut State) {
+    let sound = &mut st.cfg.sound;
+    choose(&mut sound.outputs, "a", "Desk speakers", Some(SoundIcon::Soundbar));
+    choose(&mut sound.outputs, "b", "Headphones", Some(SoundIcon::Headphones));
+    choose(&mut sound.inputs, "m", "Desk microphone", Some(MicIcon::Microphone));
+    choose(&mut sound.inputs, "h", "Headset", Some(MicIcon::Headset));
+    (st.sound.device, st.sound.mic) = ("a".into(), "h".into());
+    let there = |(id, name): (&str, &str)| os::audio::Device { id: id.into(), name: name.into(), headphones: false };
+    st.sound.devices = [("a", "Desk speakers"), ("b", "Headphones")].map(there).to_vec();
+    st.sound.mics = [("m", "Desk microphone"), ("h", "Headset")].map(there).to_vec();
+}
 /// What a timer says at its end.
 fn over(st: &State) -> Toast {
     let note = os::notify::Note { app: smooth_core::APP.into(), aumid: String::new(), title: tr("Time is up").into(), body: smooth_core::i18n::exact(600), source: None, ..st.notes[0].clone() };
@@ -159,17 +171,27 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.cfg.bar.move_to(i, status.unwrap_or_default(), Some(Island::Cpu));
             }
             st.cfg.bar.put(Island::ShowDesktop, status);
-            let sound = &mut st.cfg.sound;
-            choose(&mut sound.outputs, "a", "Desk speakers", Some(SoundIcon::Soundbar));
-            choose(&mut sound.outputs, "b", "Headphones", Some(SoundIcon::Headphones));
-            choose(&mut sound.inputs, "m", "Desk microphone", Some(MicIcon::Microphone));
-            choose(&mut sound.inputs, "h", "Headset", Some(MicIcon::Headset));
-            (st.sound.device, st.sound.mic) = ("a".into(), "h".into());
-            let there = |id: &str| os::audio::Device { id: id.into(), name: id.into(), headphones: false };
-            (st.sound.devices, st.sound.mics) = (["a", "b"].map(there).to_vec(), ["m", "h"].map(there).to_vec());
+            devices(st);
             let launched: Vec<String> = st.cfg.bar.launched().cloned().collect();
             st.tasks.retain(|t| !launched.contains(&t.id));
             return Some(vec![]);
+        }
+        "bar-presets" | "bar-presets-left" => {
+            pick(st, "bar-classic");
+            st.cfg.combine_sound(true);
+            st.sound.mic = "m".into();
+            if name == "bar-presets-left" {
+                st.cfg.bar.edge = Edge::Left;
+            }
+            return Some(vec![]);
+        }
+        "settings-sound" | "settings-presets" => {
+            devices(st);
+            if name == "settings-presets" {
+                st.cfg.combine_sound(true);
+                st.sound.mic = "m".into();
+            }
+            What::Settings(Page::Sound)
         }
         "bar-squares" => {
             st.cfg.bar.start_button = StartButton::Squares;
